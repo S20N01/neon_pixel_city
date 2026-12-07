@@ -1,0 +1,20 @@
+:root { color-scheme: dark; font-family: 'Press Start 2P', monospace; background: #090b20; }
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #090b20; touch-action: none; }
+body { user-select: none; -webkit-user-select: none; }
+#game-root { position: relative; width: 100vw; height: 100dvh; overflow: hidden; background: #090b20; }
+#game { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+#game canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; max-width: 100%; max-height: 100%; }
+button { font: inherit; color: #e4e6f5; background: #1b2142; border: 2px solid #42e8e0; border-radius: 0; padding: 8px; box-shadow: none; image-rendering: pixelated; touch-action: none; }
+button:active, button.active { transform: translate(2px, 2px); background: #f04fa8; border-color: #f8df5b; }
+#hud-buttons { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 5px; z-index: 20; }
+#hud-buttons button { font-size: 7px; padding: 6px; background: #090b20; }
+#mobile-controls { display: none; position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right)); align-items: end; justify-content: space-between; z-index: 30; pointer-events: none; }
+#mobile-controls.visible { display: flex; }
+#mobile-controls button { pointer-events: auto; width: 42px; height: 42px; padding: 0; font-size: 12px; background: #11152e; opacity: .92; }
+.dpad { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.dpad > div { display: flex; gap: 3px; }
+#action-button { width: 56px !important; height: 56px !important; border-color: #f04fa8; font-size: 15px !important; }
+#pixel-cursor { position: fixed; width: 10px; height: 10px; z-index: 99; pointer-events: none; background: #f8df5b; border: 2px solid #090b20; transform: translate(-2px, -2px); image-rendering: pixelated; }
+@media (pointer: fine) { body, button { cursor: none; } }
+@media (orientation: landscape) and (max-height: 420px) { #mobile-controls { bottom: max(5px, env(safe-area-inset-bottom)); } #mobile-controls button { width: 34px; height: 34px; } #action-button { width: 44px !important; height: 44px !important; } }
