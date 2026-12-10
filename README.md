@@ -1,47 +1,81 @@
 # Neon Pixel City
 
-A tiny, atmospheric top-down cyberpunk city built with Phaser 3, TypeScript (strict mode), and Vite. It is a static client-side game: no account, server, backend, quests, combat, score, or multiplayer.
+A rainy, explorable cyberpunk city in pixel-art 3D. Walk the streets as a voxel courier, follow the floating diamonds, and step into six places that are open tonight. Built with **three.js**, **TypeScript (strict)** and **Vite**. There are no image or audio assets: every texture, window, sign and sound is generated at runtime.
 
 ## Run it
 
 ```bash
 npm install
-npm run dev
+npm run dev        # dev server
+npm test           # unit tests (layout + collision)
+npm run build      # typecheck + production build → dist/
 ```
-
-Create a production build with `npm run build`; preview it with `npm run preview`.
 
 ## Controls
 
-- Desktop: WASD or arrow keys to walk; E or Space near a doorway to enter/leave.
-- Touch devices: on-screen D-pad and A action button.
-- RAIN toggles rain. SOUND toggles a minimal Web Audio tone; it is off by default and only starts after the button is pressed.
+| Input | Action |
+| --- | --- |
+| WASD / arrows | Walk (Shift to run) |
+| Space | Jump |
+| Mouse drag, Q / C | Look around |
+| Wheel | Zoom |
+| E / Enter | Enter a building, interact |
+| R · M · P · H | Rain · Sound · Pixel size · Help |
 
-## Project layout
+On touch screens, drag on the left half to walk and on the right half to look. The on-screen buttons handle interact and jump.
 
-- `src/config/game.ts` — internal resolution, tile size, movement/ambience constants, the shared 24-color palette, and building registry.
-- `src/scenes/` — boot, city, and interior scenes.
-- `src/entities/Player.ts` — player movement and input state.
-- `src/systems/ProceduralArt.ts` — generated placeholder textures; this is the replacement seam for a future atlas loader.
-- `src/systems/MapFactory.ts` — city layout, building shells, collision bodies, signs, and props.
-- `src/systems/Ambience.ts` — stepped time tint, pooled rain drops, and optional Web Audio.
-- `src/maps/city.json` — Tiled-compatible map scaffold (64×64, 16px tiles). The current prototype creates its playable geometry procedurally in `MapFactory` so it can run without external assets.
+## What's in the city
 
-## Add a building
+- **Procedural city**: a 7×7 block grid plus a skyline ring beyond the city limit, generated from one seed, so the same city appears every time.
+- **Six venues**: Neon Noodles, Pixel Palace, Null Space, 24/7 Mart, Home / 08, Afterglow. Each has a neon facade, a waypoint diamond and its own interior with props and things to do: order noodles, play the cabinets, jack into a terminal, buy snacks, pet the cat, drop the bass.
+- **Night cycle**: 20:00 → 05:00. The sky, fog and the share of lit windows change with the hour.
+- **Weather**: GPU rain, thicker fog, wet streets and fake neon reflections.
+- **Synth soundscape** (opt-in): a pad progression, a rain bed, footsteps, and the club's beat, muffled when you hear it through the walls.
+- **Minimap** with venue markers and your view cone.
 
-1. Add a record to `BUILDINGS` in `src/config/game.ts`. Choose a unique `id`, a name, a subtitle, a palette key, and tile coordinates that do not overlap existing buildings.
-2. Add that `id` to the `BuildingId` union automatically by keeping it in the `BUILDINGS` array (the type is derived from the array).
-3. Add interior-specific furniture or layout in `InteriorScene.ts`, branching on `buildingId`.
-4. `MapFactory` reads the registry and creates the shell, sign, collision footprint, and doorway. The interior scene receives the building ID and returns to the corresponding exterior door.
+## Architecture
 
-## Edit the map
+```
+src/
+  config.ts              all tunables: palette, city, player, camera, render, venues
+  main.ts                boot: font load, DOM wiring, start screen
+  core/
+    Collision.ts         2.5D AABB world on a uniform grid (circle resolve, camera ray)
+    Input.ts             keyboard / mouse / touch → polled intent + edge-triggered actions
+    rng.ts               deterministic PRNG
+  world/
+    cityLayout.ts        PURE data generation (no three.js) → unit-tested
+    CityLevel.ts         layout → instanced GPU geometry, night grading, light pool
+    Traffic.ts           instanced flying cars
+    Rain.ts              vertex-shader rain
+  interiors/
+    InteriorLevel.ts     shared room shell + one set-dresser function per venue
+  game/
+    Game.ts              frame loop, level transitions, interaction, quality scaling
+    Level.ts             Level / Interactable contracts
+    Player.ts            voxel character + controller
+    CameraRig.ts         third-person orbit with wall avoidance
+  render/
+    Renderer.ts          low-res target → bloom → tone map → dither/posterize
+    materials.ts         tower (procedural windows), sky, rain, screen shaders
+    textures.ts          canvas-generated signs, billboards, glows
+  audio/AudioEngine.ts   Web Audio synthesis
+  ui/Hud.ts              DOM HUD + minimap
+tests/world.test.ts
+```
 
-`src/maps/city.json` is the Tiled-compatible 64×64 map scaffold. To move the current procedural buildings, update their tile coordinates in `src/config/game.ts`. To move toward a fully authored Tiled workflow, export tile layers/object layers from Tiled and replace `MapFactory`'s procedural ground and object placement with a loader that reads those layers. Keep tile size at 16px and preserve the palette indices/material mapping.
+### Performance choices
 
-## Replace placeholder art
+- **Pixel pipeline as the optimisation.** The scene renders at 1/3 of the screen resolution (about 11% of the pixels) and CSS upscales it with nearest-neighbour sampling. That gives the pixel-art look and cuts the GPU cost by roughly an order of magnitude.
+- **Instancing everywhere.** About 700 towers, lamps, billboards, kerbs and cars are each drawn as one `InstancedMesh`, so the whole city takes roughly 90 draw calls.
+- **Shader windows.** Every lit window is computed in the tower fragment shader from world position, with no textures, and fades to its average colour at a distance to avoid shimmering.
+- **Light pool.** Venues and the plaza register light *sources*, and three real `PointLight`s are reassigned to the nearest ones. The light count never changes, so shaders never recompile and the per-pixel cost stays fixed.
+- **GPU rain.** About 7,000 streaks animate entirely in the vertex shader. The CPU only writes two uniforms per frame.
+- **Adaptive quality.** If the average frame time stays over budget for two windows in a row, the pixel size steps up. Hitches (tab hidden, GC) void the sample window. Choosing a pixel size by hand turns this off.
+- No per-frame allocations in the hot paths (camera, traffic, sky grading).
 
-`ProceduralArt.create()` owns all current generated textures. Replace its implementation with a loader/atlas adapter that registers the same texture keys (`player`, `floor`, `road`, `wall`, `vending`, `prop`, and `rain-drop`) or update their consumers together. Keep nearest-neighbor sampling, integer source pixels, and the shared palette in `game.ts`. Sprite-sheet animations can be added to `Player` without changing scene responsibilities.
+## Extending
 
-## Pixel pipeline notes
-
-The game uses a 320×180 logical canvas, Phaser FIT scaling, pixel-art rendering, round pixels, a 16px tile grid, and CSS `image-rendering: pixelated`. The canvas uses an integer CSS scale factor and is letterboxed. On viewports smaller than 320×180, it remains at native size and the outer viewport may crop; fractional downscaling is deliberately avoided to preserve crisp pixels. Avoid CSS filters, blur, fractional sprite scaling, and non-pixel fonts.
+- **Add a venue**: add an entry to `LANDMARKS` in `config.ts` (pick a free block and a face), then add a set-dresser function under the same id in `DRESSERS` in `InteriorLevel.ts`. TypeScript fails the build until both exist.
+- **Reshape the city**: change `CITY` in `config.ts`, or the seed. The tests check that doors stay reachable, roads stay clear and towers don't overlap.
+- **Retune the look**: bloom per level (`bloom` on each `Level`), colour levels and pixel scales in `RENDER`, night colour keyframes in `SKY_KEYS` (`CityLevel.ts`).

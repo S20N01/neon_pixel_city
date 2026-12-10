@@ -1,57 +1,72 @@
-import Phaser from 'phaser';
-import { GAME } from './config/game';
-import { BootScene } from './scenes/BootScene';
-import { CityScene } from './scenes/CityScene';
-import { InteriorScene } from './scenes/InteriorScene';
+import './style.css';
+import { Input } from './core/Input';
+import { Game } from './game/Game';
+import { Hud } from './ui/Hud';
 
-const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO, parent: 'game', width: GAME.width, height: GAME.height,
-  backgroundColor: GAME.palette.void,
-  pixelArt: true, roundPixels: true, antialias: false,
-  render: { pixelArt: true, antialias: false, roundPixels: true, powerPreference: 'high-performance' },
-  scale: { mode: Phaser.Scale.NONE, width: GAME.width, height: GAME.height },
-  physics: { default: 'arcade', arcade: { debug: false } },
-  fps: { target: GAME.targetFps, forceSetTimeOut: false },
-  scene: [BootScene, CityScene, InteriorScene]
-};
-const game = new Phaser.Game(config);
-const root = document.getElementById('game-root')!;
-const touchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-const controls = document.getElementById('mobile-controls')!;
-controls.classList.toggle('visible', touchDevice);
-const pixelCursor = document.getElementById('pixel-cursor')!;
-if (!touchDevice) {
-  document.addEventListener('pointermove', event => { pixelCursor.style.left = `${event.clientX}px`; pixelCursor.style.top = `${event.clientY}px`; });
-} else pixelCursor.remove();
-const activeCity = (): CityScene | null => game.scene.getScene('City') as CityScene | null;
-for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-dir]'))) {
-  const direction = button.dataset.dir as 'up' | 'down' | 'left' | 'right';
-  const set = (pressed: boolean): void => activeCity()?.setTouch(direction, pressed);
-  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); set(true); });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => set(false));
+const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+function supportsWebGL2(): boolean {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2');
+  } catch {
+    return false;
+  }
 }
-document.getElementById('action-button')?.addEventListener('pointerdown', event => {
-  event.preventDefault();
-  if (game.scene.isActive('Interior')) (game.scene.getScene('Interior') as InteriorScene).interact();
-  else activeCity()?.interact();
-});
-const hudButtons = document.createElement('div'); hudButtons.id = 'hud-buttons';
-hudButtons.innerHTML = '<button id="rain-toggle" aria-label="Toggle rain">RAIN</button><button id="audio-toggle" aria-label="Toggle audio">SOUND</button>';
-root.append(hudButtons);
-document.getElementById('rain-toggle')?.addEventListener('click', event => { const on = activeCity()?.toggleRain() ?? false; (event.currentTarget as HTMLButtonElement).classList.toggle('active', on); });
-document.getElementById('audio-toggle')?.addEventListener('click', event => { const on = activeCity()?.toggleAudio() ?? false; (event.currentTarget as HTMLButtonElement).classList.toggle('active', on); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) game.loop.sleep(); else game.loop.wake(); });
-window.addEventListener('contextmenu', event => event.preventDefault());
-const resizePixelCanvas = (): void => {
-  const canvas = document.querySelector<HTMLCanvasElement>('#game canvas');
-  if (!canvas) return;
-  const scale = Math.max(1, Math.floor(Math.min(window.innerWidth / GAME.width, window.innerHeight / GAME.height)));
-  canvas.style.width = `${GAME.width * scale}px`;
-  canvas.style.height = `${GAME.height * scale}px`;
-  canvas.style.position = 'absolute';
-  canvas.style.left = `${Math.floor((window.innerWidth - GAME.width * scale) / 2)}px`;
-  canvas.style.top = `${Math.floor((window.innerHeight - GAME.height * scale) / 2)}px`;
-};
-new ResizeObserver(resizePixelCanvas).observe(root);
-window.addEventListener('resize', resizePixelCanvas);
-window.setTimeout(resizePixelCanvas, 0);
+
+async function boot(): Promise<void> {
+  const status = $('start-status');
+  if (!supportsWebGL2()) {
+    status.textContent = 'THIS CITY NEEDS WEBGL2. TRY A NEWER BROWSER.';
+    return;
+  }
+  // Signs are drawn into canvases with the pixel font, so it must be loaded first.
+  await Promise.race([document.fonts.load('16px "Press Start 2P"'), new Promise(r => setTimeout(r, 2500))]);
+  status.textContent = 'BUILDING THE CITY…';
+  await new Promise(r => requestAnimationFrame(r));
+
+  const canvas = $<HTMLCanvasElement>('view');
+  const input = new Input(canvas, $('stick'));
+  const hud = new Hud();
+  const game = new Game(canvas, input, hud);
+  if (import.meta.env.DEV) Object.assign(window, { __game: game });
+
+  const bindToggle = (id: string, fn: () => boolean | number, label?: (v: boolean | number) => string): void => {
+    const el = $<HTMLButtonElement>(id);
+    el.addEventListener('click', () => {
+      const v = fn();
+      el.classList.toggle('active', v === true);
+      if (label) el.textContent = label(v);
+      el.blur();
+    });
+  };
+  bindToggle('btn-rain', () => game.toggleRain());
+  bindToggle('btn-sound', () => game.toggleSound());
+  bindToggle('btn-pixel', () => game.cyclePixelScale(), v => `PIXEL ${v}×`);
+  bindToggle('btn-help', () => $('help').classList.toggle('visible'));
+  $('btn-rain').classList.add('active');
+  $('btn-pixel').textContent = `PIXEL ${game.renderer.scale}×`;
+
+  // Touch buttons map onto the same actions as keys.
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  document.body.classList.toggle('touch', touch);
+  $('btn-act').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    input.trigger('interact');
+  });
+  $('btn-jump').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    input.trigger('jump');
+  });
+
+  status.textContent = '';
+  $('start').classList.add('ready');
+  const go = (sound: boolean): void => {
+    $('start').classList.add('gone');
+    if (sound) $('btn-sound').classList.add('active');
+    game.start(sound);
+  };
+  $('btn-start').addEventListener('click', () => go(false), { once: true });
+  $('btn-start-sound').addEventListener('click', () => go(true), { once: true });
+}
+
+void boot();

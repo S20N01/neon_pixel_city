@@ -1,0 +1,228 @@
+/**
+ * Fully synthesized soundscape (no audio files):
+ *  - a slow synthwave pad cycling a minor progression
+ *  - filtered-noise rain whose level follows the rain amount
+ *  - the club's kick + hats, muffled through walls by distance
+ *  - tiny UI / interaction sound effects
+ * Nothing is created until the player opts in (browser autoplay policy).
+ */
+type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step';
+
+const CHORDS = [
+  [57, 60, 64, 67], // Am7
+  [53, 57, 60, 64], // Fmaj7
+  [55, 59, 62, 65], // G7-ish
+  [52, 55, 59, 62], // Em7
+];
+const midi = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private padFilter!: BiquadFilterNode;
+  private padVoices: OscillatorNode[] = [];
+  private rainGain!: GainNode;
+  private clubGain!: GainNode;
+  private clubFilter!: BiquadFilterNode;
+  private noise!: AudioBuffer;
+  private chord = 0;
+  private nextChordAt = 0;
+  private nextBeatAt = 0;
+  private beat = 0;
+  private on = false;
+
+  get enabled(): boolean {
+    return this.on;
+  }
+
+  toggle(): boolean {
+    this.on = !this.on;
+    if (this.on) this.start();
+    if (this.ctx) this.master.gain.setTargetAtTime(this.on ? 0.8 : 0, this.ctx.currentTime, 0.15);
+    return this.on;
+  }
+
+  private start(): void {
+    if (this.ctx) {
+      void this.ctx.resume();
+      return;
+    }
+    const ctx = (this.ctx = new AudioContext());
+    const comp = ctx.createDynamicsCompressor();
+    comp.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.gain.value = 0;
+    this.master.connect(comp);
+
+    // Shared white-noise buffer.
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    // Pad: detuned saws through a breathing low-pass.
+    this.padFilter = ctx.createBiquadFilter();
+    this.padFilter.type = 'lowpass';
+    this.padFilter.frequency.value = 700;
+    this.padFilter.Q.value = 2;
+    const padGain = ctx.createGain();
+    padGain.gain.value = 0.05;
+    this.padFilter.connect(padGain).connect(this.master);
+    const lfo = ctx.createOscillator();
+    const lfoAmt = ctx.createGain();
+    lfo.frequency.value = 0.07;
+    lfoAmt.gain.value = 380;
+    lfo.connect(lfoAmt).connect(this.padFilter.frequency);
+    lfo.start();
+    for (let i = 0; i < 8; i++) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.detune.value = (i % 2 ? 1 : -1) * 9;
+      o.connect(this.padFilter);
+      o.start();
+      this.padVoices.push(o);
+    }
+    this.setChord(0, ctx.currentTime);
+    this.nextChordAt = ctx.currentTime + 8;
+
+    // Rain bed.
+    const rain = ctx.createBufferSource();
+    rain.buffer = this.noise;
+    rain.loop = true;
+    const rf = ctx.createBiquadFilter();
+    rf.type = 'bandpass';
+    rf.frequency.value = 2400;
+    rf.Q.value = 0.4;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+    rain.connect(rf).connect(this.rainGain).connect(this.master);
+    rain.start();
+
+    // Club bus.
+    this.clubFilter = ctx.createBiquadFilter();
+    this.clubFilter.type = 'lowpass';
+    this.clubFilter.frequency.value = 200;
+    this.clubGain = ctx.createGain();
+    this.clubGain.gain.value = 0;
+    this.clubFilter.connect(this.clubGain).connect(this.master);
+    this.nextBeatAt = ctx.currentTime + 0.1;
+  }
+
+  /**
+   * @param rain 0..1
+   * @param club 0..1 loudness of the club (1 = inside)
+   * @param muffled true when heard through walls
+   */
+  update(rain: number, club: number, muffled: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.on) return;
+    const now = ctx.currentTime;
+    this.rainGain.gain.setTargetAtTime(rain * 0.07, now, 0.5);
+    this.clubGain.gain.setTargetAtTime(club * 0.9, now, 0.2);
+    this.clubFilter.frequency.setTargetAtTime(muffled ? 220 : 9000, now, 0.2);
+    if (now >= this.nextChordAt) {
+      this.chord = (this.chord + 1) % CHORDS.length;
+      this.setChord(this.chord, now);
+      this.nextChordAt = now + 8;
+    }
+    // Look-ahead scheduler for the club beat (124 bpm).
+    const spb = 60 / 124 / 2;
+    while (this.nextBeatAt < now + 0.15) {
+      if (club > 0.01) this.scheduleBeat(this.nextBeatAt, this.beat);
+      this.nextBeatAt += spb;
+      this.beat++;
+    }
+  }
+
+  sfx(kind: Sfx): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.on) return;
+    const t = ctx.currentTime;
+    const tone = (freq: number, at: number, dur: number, type: OscillatorType = 'square', vol = 0.06): void => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = type;
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, at);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g).connect(this.master);
+      o.start(at);
+      o.stop(at + dur + 0.02);
+    };
+    switch (kind) {
+      case 'blip':
+        tone(880, t, 0.08);
+        tone(1320, t + 0.07, 0.1);
+        break;
+      case 'coin':
+        [988, 1319, 1568, 2093].forEach((f, i) => tone(f, t + i * 0.06, 0.12));
+        break;
+      case 'buy':
+        tone(1568, t, 0.1, 'triangle', 0.1);
+        tone(2093, t + 0.1, 0.2, 'triangle', 0.1);
+        break;
+      case 'hack':
+        for (let i = 0; i < 8; i++) tone(200 + Math.random() * 1600, t + i * 0.03, 0.03, 'square', 0.03);
+        break;
+      case 'purr':
+        for (let i = 0; i < 10; i++) tone(45, t + i * 0.09, 0.07, 'sawtooth', 0.08);
+        break;
+      case 'drop': {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.frequency.setValueAtTime(400, t);
+        o.frequency.exponentialRampToValueAtTime(40, t + 0.6);
+        g.gain.setValueAtTime(0.25, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+        o.connect(g).connect(this.master);
+        o.start(t);
+        o.stop(t + 0.85);
+        break;
+      }
+      case 'door':
+        this.noiseHit(t, 0.35, 900, 0.12, this.master);
+        break;
+      case 'step':
+        this.noiseHit(t, 0.05, 500 + Math.random() * 200, 0.025, this.master);
+        break;
+    }
+  }
+
+  private setChord(index: number, at: number): void {
+    const notes = CHORDS[index]!;
+    this.padVoices.forEach((o, i) => o.frequency.setTargetAtTime(midi(notes[i % notes.length]! - (i >= 4 ? 12 : 0)), at, 0.8));
+  }
+
+  private scheduleBeat(at: number, step: number): void {
+    const ctx = this.ctx!;
+    if (step % 2 === 0) {
+      // Kick: pitch-swept sine.
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.setValueAtTime(140, at);
+      o.frequency.exponentialRampToValueAtTime(45, at + 0.12);
+      g.gain.setValueAtTime(0.9, at);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+      o.connect(g).connect(this.clubFilter);
+      o.start(at);
+      o.stop(at + 0.32);
+    } else {
+      this.noiseHit(at, 0.04, 8000, 0.12, this.clubFilter);
+    }
+    if (step % 8 === 4) this.noiseHit(at, 0.15, 1800, 0.22, this.clubFilter);
+  }
+
+  private noiseHit(at: number, dur: number, freq: number, vol: number, dest: AudioNode): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = freq > 3000 ? 'highpass' : 'bandpass';
+    f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(f).connect(g).connect(dest);
+    src.start(at, Math.random());
+    src.stop(at + dur + 0.02);
+  }
+}
