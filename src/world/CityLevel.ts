@@ -1,43 +1,29 @@
 /**
  * The street level. Turns the pure CityLayout into GPU-friendly geometry:
- * repeated things (towers, lamps, signs, cars) are InstancedMeshes, so the
- * whole city renders in a few dozen draw calls.
+ * repeated things (towers, lamps, signs, props) are InstancedMeshes, so the
+ * whole city renders in a few dozen draw calls. The living parts (signals,
+ * cars, pedestrians) are owned by StreetLife.
  */
 import * as THREE from 'three';
-import { CITY, LANDMARKS, NEON, type LandmarkId } from '../config';
+import { CAMERA, CITY, LANDMARKS, NEON, type LandmarkId } from '../config';
 import { CollisionWorld } from '../core/Collision';
 import { Rng } from '../core/rng';
 import type { FrameContext, Interactable, Level } from '../game/Level';
-import { createSkyMaterial, createTowerMaterial, createScreenMaterial } from '../render/materials';
-import { billboardTextures, glowTexture, neonColor, neonSignTexture, streakTexture } from '../render/textures';
-import { BILLBOARD_VARIANTS, generateCity, type CityLayout, type LandmarkPlacement } from './cityLayout';
+import { instanced } from '../render/geometry';
+import { createSkyMaterial, createSteamMaterial, createTowerMaterial, createScreenMaterial, POOL_LIGHTS } from '../render/materials';
+import { asphaltTexture, pavingTexture } from '../render/pixelTextures';
+import type { SpriteAtlas } from '../render/sprites';
+import { bannerTextures, billboardTextures, glowTexture, neonColor, neonSignTexture, puddleTexture, streakTexture } from '../render/textures';
+import { BANNER_VARIANTS, BILLBOARD_VARIANTS, generateCity, groundHeight, SIDEWALK_HEIGHT, type CityLayout, type LandmarkPlacement } from './cityLayout';
+import { DETAILED_BIT } from './facade';
+import { buildFacadeDetail } from './FacadeDetail';
+import { generateFacadeDetail, isDetailed } from './facadeLayout';
 import { Rain } from './Rain';
+import { StreetLife } from './StreetLife';
+import { buildStreetProps } from './StreetProps';
 import { Traffic } from './Traffic';
 
-const dummy = new THREE.Object3D();
 const SCRATCH = new THREE.Color();
-
-function instanced<T>(
-  geometry: THREE.BufferGeometry,
-  material: THREE.Material,
-  items: readonly T[],
-  place: (item: T, o: THREE.Object3D, i: number) => THREE.Color | void,
-): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
-  mesh.count = items.length;
-  items.forEach((item, i) => {
-    dummy.position.set(0, 0, 0);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    const color = place(item, dummy, i);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    if (color) mesh.setColorAt(i, color);
-  });
-  mesh.matrixAutoUpdate = false;
-  mesh.computeBoundingSphere();
-  return mesh;
-}
 
 /** Night palette keyframes over the cycle (0 = dusk 20:00, 0.5 ≈ 00:30, 1 = 05:00). */
 const SKY_KEYS = [
@@ -55,14 +41,19 @@ export class CityLevel implements Level {
   readonly world: CollisionWorld;
   readonly interactables: Interactable[] = [];
   readonly spawn: { x: number; z: number; yaw: number };
-  readonly bloom = { strength: 0.55, radius: 0.15, threshold: 0.9 };
+  readonly bloom = { strength: 0.6, radius: 0.15, threshold: 1.05 };
+  readonly view = CAMERA.street;
   readonly layout: CityLayout;
 
   private readonly towerMat = createTowerMaterial();
   private readonly skyMat = createSkyMaterial();
   private readonly fog = new THREE.FogExp2(0x1a1030, 0.0085);
-  private readonly rain = new Rain();
+  private readonly rain = new Rain(5200);
+  private readonly rainCenter = new THREE.Vector3();
   private readonly traffic: Traffic;
+  readonly street: StreetLife;
+  private readonly props: { update(time: number, rain: number): void };
+  private readonly steamMat = createSteamMaterial();
   private readonly hemi = new THREE.HemisphereLight(0x6a4a9a, 0x0a0a18, 0.9);
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly animated: ((t: number) => void)[] = [];
@@ -79,7 +70,7 @@ export class CityLevel implements Level {
   /** Landmark position by id, for the HUD compass/minimap. */
   readonly landmarkDoors = new Map<LandmarkId, { x: number; z: number; color: number; name: string }>();
 
-  constructor(onEnter: (id: LandmarkId) => void) {
+  constructor(onEnter: (id: LandmarkId) => void, environment: THREE.Texture, sprites: { characters: SpriteAtlas; umbrellas: SpriteAtlas }) {
     this.layout = generateCity();
     const L = this.layout;
     this.spawn = L.spawn;
@@ -87,6 +78,8 @@ export class CityLevel implements Level {
     L.colliders.forEach(c => this.world.add(c));
 
     this.scene.fog = this.fog;
+    this.scene.environment = environment;
+    this.scene.environmentIntensity = 0.55;
     this.scene.background = new THREE.Color(0x05061a);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 16), this.skyMat);
     sky.renderOrder = -1;
@@ -97,7 +90,12 @@ export class CityLevel implements Level {
     moon.position.set(120, 200, 80);
     this.scene.add(moon, this.hemi);
 
-    this.roadMat = new THREE.MeshStandardMaterial({ color: 0x0e1024, roughness: 0.42, metalness: 0.35 });
+    // Pixel asphalt; the roughness map's dark blotches are puddles that mirror the neon environment.
+    const puddles = puddleTexture();
+    puddles.repeat.set(1600 / 22, 1600 / 22);
+    const asphalt = asphaltTexture();
+    asphalt.repeat.set(1600 / 4, 1600 / 4);
+    this.roadMat = new THREE.MeshStandardMaterial({ map: asphalt, color: 0x9a98b8, roughness: 0.9, metalness: 0.35, roughnessMap: puddles });
     this.buildGround();
     this.buildTowers();
     this.buildBillboards();
@@ -105,15 +103,25 @@ export class CityLevel implements Level {
     this.buildPlaza();
     for (const lm of L.landmarks) this.buildLandmark(lm, onEnter);
     this.buildCityLimit();
+    this.buildStreetDetail();
+    this.buildBanners();
+    buildFacadeDetail(generateFacadeDetail(L), this.towerMat.uniforms, this.scene);
 
-    for (let i = 0; i < 3; i++) {
+    this.props = buildStreetProps(L, this.scene);
+
+    for (let i = 0; i < POOL_LIGHTS; i++) {
       const l = new THREE.PointLight(0xffffff, 0, 20, 1.7);
       this.lightPool.push(l);
       this.scene.add(l);
     }
 
     this.traffic = new Traffic(L.roadLines, L.extent);
-    this.scene.add(this.traffic.group, this.rain.mesh);
+    this.street = new StreetLife(L, sprites.characters, sprites.umbrellas);
+    this.scene.add(this.traffic.group, this.rain.mesh, this.street.group);
+  }
+
+  groundAt(x: number, z: number): number {
+    return groundHeight(this.layout, x, z);
   }
 
   update(ctx: FrameContext): void {
@@ -122,7 +130,13 @@ export class CityLevel implements Level {
     this.skyMat.uniforms.uTime!.value = time;
     this.applyNight(night, rain);
     this.traffic.update(time);
-    this.rain.update(time, ctx.camera.position, rain);
+    // Rain falls around what the long lens is looking at, not around the lens.
+    this.rainCenter.copy(ctx.player).setY(ctx.player.y + 10);
+    this.rain.update(time, this.rainCenter, rain);
+    this.street.update(ctx.dt, night, rain, ctx.camera.position, ctx.player);
+    this.props.update(time, rain);
+    this.steamMat.uniforms.uTime!.value = time;
+    this.steamMat.uniforms.uScale!.value = ctx.viewHeight * 1.1;
     this.blinkMat.color.setRGB(Math.sin(time * 3) > 0.2 ? 4 : 0.2, 0.15, 0.2);
     for (let i = 0; i < this.billboardMats.length; i++) {
       // Rare, per-variant flicker.
@@ -138,16 +152,22 @@ export class CityLevel implements Level {
     if (this.lightTimer > 0) return;
     this.lightTimer = 0.25;
     const nearest = [...this.lightSources].sort((a, b) => a.pos.distanceToSquared(p) - b.pos.distanceToSquared(p));
+    // The same lights tint the facades (the tower shader evaluates them itself).
+    const u = this.towerMat.uniforms;
     this.lightPool.forEach((l, i) => {
       const s = nearest[i];
       if (!s) {
         l.intensity = 0;
+        u.uLightColor.value[i]!.setScalar(0);
         return;
       }
       l.position.copy(s.pos);
       l.color.set(s.color);
       l.intensity = s.intensity;
       l.distance = s.distance;
+      u.uLightPos.value[i]!.copy(s.pos);
+      u.uLightColor.value[i]!.set(s.color).multiplyScalar(s.intensity / 12);
+      u.uLightRange.value[i] = s.distance * 1.3;
     });
   }
 
@@ -170,11 +190,14 @@ export class CityLevel implements Level {
     // Rain greys the sky, thickens the fog and wets the streets.
     (u.uHorizon!.value as THREE.Color).lerp(this.fog.color, rain * 0.5);
     u.uStars!.value = 1 - rain;
+    u.uCloud!.value = 0.3 + rain * 0.6;
     this.fog.density = 0.0085 + rain * 0.006;
     this.towerMat.uniforms.uLit.value = a.lit + (b.lit - a.lit) * k;
     this.towerMat.uniforms.uSky.value.copy(u.uHorizon!.value as THREE.Color);
     this.towerMat.uniforms.uWet.value = rain;
-    this.roadMat.roughness = 0.42 - rain * 0.3;
+    // Dry asphalt stays matte; only the puddles (dark in the roughness map) turn to mirrors.
+    this.roadMat.roughness = 0.95 - rain * 0.32;
+    this.scene.environmentIntensity = 0.3 + rain * 0.25;
     (this.scene.background as THREE.Color).copy(this.fog.color);
   }
 
@@ -190,9 +213,11 @@ export class CityLevel implements Level {
     for (let j = -r; j < CITY.blocks + r; j++)
       for (let i = -r; i < CITY.blocks + r; i++)
         allBlocks.push({ x: L.origin + i * L.pitch + L.pitch / 2, z: L.origin + j * L.pitch + L.pitch / 2 });
-    const walkMat = new THREE.MeshStandardMaterial({ color: 0x1d2040, roughness: 0.8 });
+    const paving = pavingTexture();
+    paving.repeat.set(CITY.blockSize / 2, CITY.blockSize / 2);
+    const walkMat = new THREE.MeshStandardMaterial({ map: paving, color: 0xb8b4d8, roughness: 0.75 });
     this.scene.add(
-      instanced(new THREE.BoxGeometry(CITY.blockSize, 0.16, CITY.blockSize).translate(0, 0.08, 0), walkMat, allBlocks, (b, o) => {
+      instanced(new THREE.BoxGeometry(CITY.blockSize, SIDEWALK_HEIGHT, CITY.blockSize).translate(0, SIDEWALK_HEIGHT / 2, 0), walkMat, allBlocks, (b, o) => {
         o.position.set(b.x, 0, b.z);
       }),
     );
@@ -216,7 +241,7 @@ export class CityLevel implements Level {
     const lim = L.extent / 2;
     for (const line of L.roadLines) {
       for (let t = -lim + 2; t < lim; t += 6) {
-        const near = L.roadLines.some(o => Math.abs(o - t) < CITY.roadWidth / 2 + 1);
+        const near = L.roadLines.some(o => Math.abs(o - t) < CITY.roadWidth / 2 + 5);
         if (near) continue;
         dashes.push({ x: line, z: t, rot: 0 }, { x: t, z: line, rot: Math.PI / 2 });
       }
@@ -234,8 +259,13 @@ export class CityLevel implements Level {
     const towers = this.layout.towers;
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const seeds = new Float32Array(towers.length);
-    towers.forEach((t, i) => (seeds[i] = t.seed));
+    const roads = new Float32Array(towers.length);
+    towers.forEach((t, i) => {
+      seeds[i] = t.seed;
+      roads[i] = t.roadFaces | (isDetailed(this.layout, t) ? DETAILED_BIT : 0);
+    });
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
+    geo.setAttribute('aRoad', new THREE.InstancedBufferAttribute(roads, 1));
     this.scene.add(
       instanced(geo, this.towerMat, towers, (t, o) => {
         o.position.set(t.x, t.y0, t.z);
@@ -301,12 +331,18 @@ export class CityLevel implements Level {
   private buildStreetFurniture(): void {
     const L = this.layout;
     const pole = new THREE.MeshStandardMaterial({ color: 0x2b2e52, roughness: 0.5, metalness: 0.6 });
-    const lampHead = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc86b).multiplyScalar(3) });
+    // A dark housing with a glowing lens on its underside only: from the high
+    // diorama camera you see the fixture, from the street you see the light.
+    const lens = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc86b).multiplyScalar(2.4) });
     this.scene.add(
       instanced(new THREE.BoxGeometry(0.16, 5.6, 0.16).translate(0, 2.8, 0), pole, L.lamps, (l, o) => {
         o.position.set(l.x, 0, l.z);
       }),
-      instanced(new THREE.BoxGeometry(0.3, 0.14, 1.6).translate(0, 5.5, -0.7), lampHead, L.lamps, (l, o) => {
+      instanced(new THREE.BoxGeometry(0.34, 0.16, 1.6).translate(0, 5.52, -0.7), pole, L.lamps, (l, o) => {
+        o.position.set(l.x, 0, l.z);
+        o.rotation.y = l.rotY;
+      }),
+      instanced(new THREE.PlaneGeometry(0.24, 1.3).rotateX(Math.PI / 2).translate(0, 5.43, -0.8), lens, L.lamps, (l, o) => {
         o.position.set(l.x, 0, l.z);
         o.rotation.y = l.rotY;
       }),
@@ -314,13 +350,13 @@ export class CityLevel implements Level {
     // Light pools on the ground under each lamp (additive, no real lights).
     const pool = new THREE.MeshBasicMaterial({
       map: glowTexture(),
-      color: new THREE.Color(0xffb060).multiplyScalar(0.35),
+      color: new THREE.Color(0xffb060).multiplyScalar(0.2),
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.scene.add(
-      instanced(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2), pool, L.lamps, (l, o) => {
+      instanced(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), pool, L.lamps, (l, o) => {
         o.position.set(l.x, 0.19, l.z);
         o.rotation.y = l.rotY;
         o.translateZ(-1.4);
@@ -363,7 +399,7 @@ export class CityLevel implements Level {
     core.position.y = 6;
     const orbit = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.05, 4, 48), new THREE.MeshBasicMaterial({ color: neonColor('yellow', 3) }));
     orbit.position.y = 6;
-    this.lightSources.push({ pos: new THREE.Vector3(x, 4, z), color: NEON.cyan, intensity: 40, distance: 26 });
+    this.lightSources.push({ pos: new THREE.Vector3(x, 4, z), color: NEON.cyan, intensity: 26, distance: 24 });
     g.add(base, ring, beam, holo, core, orbit);
     this.scene.add(g);
     const coreMat = core.material as THREE.ShaderMaterial;
@@ -404,7 +440,7 @@ export class CityLevel implements Level {
     signBack.position.set(0, sign.position.y, faceZ - 0.15);
 
     // Awning and glowing door frame.
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(along * 0.6, 0.18, 2.2), new THREE.MeshStandardMaterial({ color, roughness: 0.5, emissive: color, emissiveIntensity: 0.25 }));
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(along * 0.6, 0.18, 2.2), new THREE.MeshStandardMaterial({ color, roughness: 0.6, emissive: color, emissiveIntensity: 0.08 }));
     awning.position.set(0, 3.5, faceZ - 1.1);
     const awningEdge = new THREE.Mesh(new THREE.BoxGeometry(along * 0.6, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: neonColor(def.color, 3) }));
     awningEdge.position.set(0, 3.42, faceZ - 2.2);
@@ -422,14 +458,15 @@ export class CityLevel implements Level {
     // Fake wet-street reflection: a vertical streak of the sign's colour.
     const streak = new THREE.Mesh(
       new THREE.PlaneGeometry(along * 0.7, 9).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: streakTexture(), color: neonColor(def.color, 0.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ map: streakTexture(), color: neonColor(def.color, 0.14), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     streak.position.set(0, 0.2, faceZ - 3 - 4.5);
     streak.rotation.y = Math.PI;
 
     // Light source in world space (served by the light pool).
-    const lightPos = new THREE.Vector3(0, 4.5, faceZ - 3).applyAxisAngle(new THREE.Vector3(0, 1, 0), lm.rotY).add(g.position);
-    this.lightSources.push({ pos: lightPos, color, intensity: 45, distance: 22 });
+    // Low and out over the sidewalk: it lights people and the wet street, not the awning roof.
+    const lightPos = new THREE.Vector3(0, 2.4, faceZ - 4.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), lm.rotY).add(g.position);
+    this.lightSources.push({ pos: lightPos, color, intensity: 16, distance: 16 });
 
     // Floating waypoint diamond, visible from across the city.
     const marker = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), new THREE.MeshBasicMaterial({ color: neonColor(def.color, 3), wireframe: true }));
@@ -502,6 +539,80 @@ export class CityLevel implements Level {
       }
       this.animated.push(t => beams.forEach((b, i) => b.rotation.set(Math.sin(t * 0.6 + i * 2) * 0.5, 0, Math.cos(t * 0.5 + i) * 0.5)));
     }
+  }
+
+  /** Crosswalks, manhole covers and their steam plumes. */
+  private buildStreetDetail(): void {
+    const L = this.layout;
+    const half = CITY.roadWidth / 2;
+    const stripes: { x: number; z: number; rot: number }[] = [];
+    for (const c of L.intersections) {
+      for (const dir of [-1, 1]) {
+        for (let k = -half + 1; k <= half - 1; k += 1.1) {
+          // Crossing the road that runs along z (stripes parallel to z), and the one along x.
+          stripes.push({ x: c.x + k, z: c.z + dir * (half + 2), rot: 0 });
+          stripes.push({ x: c.x + dir * (half + 2), z: c.z + k, rot: Math.PI / 2 });
+        }
+      }
+    }
+    const paint = new THREE.MeshStandardMaterial({ color: 0x8a8ca8, roughness: 0.6, transparent: true, opacity: 0.55, depthWrite: false });
+    this.scene.add(
+      instanced(new THREE.PlaneGeometry(0.55, 3).rotateX(-Math.PI / 2), paint, stripes, (st, o) => {
+        o.position.set(st.x, 0.012, st.z);
+        o.rotation.y = st.rot;
+      }),
+    );
+
+    const cover = new THREE.MeshStandardMaterial({ color: 0x2a2c40, roughness: 0.35, metalness: 0.8 });
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.6, 0.25) });
+    this.scene.add(
+      instanced(new THREE.CylinderGeometry(0.75, 0.75, 0.04, 12), cover, L.vents, (v, o) => void o.position.set(v.x, 0.02, v.z)),
+      instanced(new THREE.TorusGeometry(0.78, 0.04, 3, 16).rotateX(Math.PI / 2), glow, L.vents, (v, o) => void o.position.set(v.x, 0.03, v.z)),
+    );
+    const perVent = 26;
+    const pos = new Float32Array(L.vents.length * perVent * 3);
+    const phase = new Float32Array(L.vents.length * perVent);
+    const rng = new Rng(17);
+    L.vents.forEach((v, i) => {
+      for (let k = 0; k < perVent; k++) {
+        const j = i * perVent + k;
+        pos.set([v.x + rng.range(-0.4, 0.4), 0.1, v.z + rng.range(-0.4, 0.4)], j * 3);
+        phase[j] = rng.next();
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+    const steam = new THREE.Points(g, this.steamMat);
+    steam.frustumCulled = false;
+    steam.renderOrder = 5;
+    this.scene.add(steam);
+  }
+
+  private buildBanners(): void {
+    const textures = bannerTextures();
+    const geo = new THREE.PlaneGeometry(1.3, 1);
+    const arm = new THREE.MeshStandardMaterial({ color: 0x23264a, metalness: 0.6, roughness: 0.4 });
+    for (let v = 0; v < BANNER_VARIANTS; v++) {
+      const items = this.layout.banners.filter(b => b.variant === v);
+      if (!items.length) continue;
+      const mat = new THREE.MeshBasicMaterial({ map: textures[v]!, side: THREE.DoubleSide, color: new THREE.Color().setScalar(1.7) });
+      this.scene.add(
+        instanced(geo, mat, items, (b, o) => {
+          o.position.set(b.x, b.y, b.z);
+          o.rotation.y = b.rotY;
+          o.scale.set(1, b.h, 1);
+        }),
+      );
+    }
+    // Mounting brackets top and bottom.
+    const brackets = this.layout.banners.flatMap(b => [{ ...b, y: b.y + b.h / 2 + 0.1 }, { ...b, y: b.y - b.h / 2 - 0.1 }]);
+    this.scene.add(
+      instanced(new THREE.BoxGeometry(1.5, 0.12, 0.12), arm, brackets, (b, o) => {
+        o.position.set(b.x, b.y, b.z);
+        o.rotation.y = b.rotY;
+      }),
+    );
   }
 
   private buildCityLimit(): void {

@@ -68,6 +68,94 @@ button.active { color: var(--void); background: var(--cyan); border-color: var(-
 #hud-tl .brand { color: var(--magenta); font-size: 11px; }
 #clock { color: var(--yellow); }
 #fps { color: var(--muted); font-size: 8px; }
+#visited { color: var(--cyan); font-size: 8px; }
+
+/* Title screen: the HUD stays out of the fly-over. */
+body.attract #hud { opacity: 0; pointer-events: none; }
+#hud { transition: opacity 0.6s; }
+
+/* ── Compass ribbon ──────────────────────────────── */
+#compass {
+  position: absolute;
+  top: var(--gutter);
+  left: 50%;
+  width: min(420px, calc(100vw - 420px));
+  min-width: 200px;
+  height: 34px;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border-bottom: 2px solid rgba(66, 232, 224, 0.35);
+  background: linear-gradient(90deg, transparent, rgba(9, 11, 32, 0.7) 20%, rgba(9, 11, 32, 0.7) 80%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+#compass.hidden { display: none; }
+#compass::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 2px;
+  height: 8px;
+  background: var(--yellow);
+}
+#compass span {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  margin-left: -20px;
+  width: 40px;
+  text-align: center;
+  font-size: 9px;
+  will-change: transform, opacity;
+}
+#compass .cardinal { color: var(--muted); top: 11px; }
+#compass .venue::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 0 auto 3px;
+  background: var(--c);
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px var(--c);
+}
+#compass .venue small { font-size: 6px; color: var(--c); }
+
+/* ── Venue title card ───────────────────────────── */
+#titlecard {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  width: calc(100vw - 32px);
+}
+#titlecard .t {
+  font-size: clamp(20px, 5vw, 44px);
+  color: var(--c);
+  text-shadow: 4px 4px 0 #000, 0 0 24px var(--c);
+  letter-spacing: 2px;
+}
+#titlecard .s { margin-top: 14px; font-size: 10px; color: var(--ink); text-shadow: 2px 2px 0 #000; }
+#titlecard .b {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 6px 10px;
+  font-size: 8px;
+  color: var(--void);
+  background: var(--yellow);
+  box-shadow: 3px 3px 0 #000;
+}
+#titlecard.visible { animation: title-card 3.2s steps(24) forwards; }
+@keyframes title-card {
+  0% { opacity: 0; letter-spacing: 12px; filter: blur(2px); }
+  12% { opacity: 1; letter-spacing: 2px; filter: none; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
 
 #minimap {
   position: absolute;
@@ -203,10 +291,28 @@ body.touch #prompt { bottom: 160px; }
   background:
     repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 4px),
     radial-gradient(ellipse at 50% 120%, #4a1d5a 0%, var(--void) 65%);
-  transition: opacity 0.6s;
+  transition: opacity 0.6s, background 1.2s;
   z-index: 10;
 }
 #start.gone { opacity: 0; pointer-events: none; }
+/* Once the city is built, the backdrop becomes a window onto the fly-over. */
+#start.ready {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 50%, rgba(9, 11, 32, 0.72) 0%, rgba(9, 11, 32, 0.25) 60%, rgba(9, 11, 32, 0.6) 100%);
+}
+#start h1 span:first-child { animation: neon-buzz 4s infinite steps(1); }
+@keyframes neon-buzz {
+  0%, 100% { opacity: 1; }
+  41% { opacity: 0.35; }
+  42% { opacity: 1; }
+  44% { opacity: 0.5; }
+  45% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #start h1 span:first-child, #titlecard.visible { animation: none; }
+  #titlecard.visible { opacity: 1; }
+}
 #start h1 {
   margin: 0;
   font-size: clamp(22px, 6vw, 52px);

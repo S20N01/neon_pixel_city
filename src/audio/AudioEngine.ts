@@ -6,7 +6,7 @@
  *  - tiny UI / interaction sound effects
  * Nothing is created until the player opts in (browser autoplay policy).
  */
-type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step';
+export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'honk';
 
 const CHORDS = [
   [57, 60, 64, 67], // Am7
@@ -16,9 +16,24 @@ const CHORDS = [
 ];
 const midi = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
 
+/** Mixer levels, 0..1 each (Options → sound). */
+export interface Volumes {
+  music: number;
+  effects: number;
+  ambience: number;
+}
+
+/** Perceptual fader: half way is about −12 dB, not −6. */
+const fader = (v: number): number => v * v;
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  /** Buses under the master: the pad and the club, one-shot effects, the rain bed. */
+  private music!: GainNode;
+  private effects!: GainNode;
+  private ambience!: GainNode;
+  private volumes: Volumes = { music: 1, effects: 1, ambience: 1 };
   private padFilter!: BiquadFilterNode;
   private padVoices: OscillatorNode[] = [];
   private rainGain!: GainNode;
@@ -53,6 +68,11 @@ export class AudioEngine {
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(comp);
+    this.music = ctx.createGain();
+    this.effects = ctx.createGain();
+    this.ambience = ctx.createGain();
+    for (const bus of [this.music, this.effects, this.ambience]) bus.connect(this.master);
+    this.applyVolumes();
 
     // Shared white-noise buffer.
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -66,7 +86,7 @@ export class AudioEngine {
     this.padFilter.Q.value = 2;
     const padGain = ctx.createGain();
     padGain.gain.value = 0.05;
-    this.padFilter.connect(padGain).connect(this.master);
+    this.padFilter.connect(padGain).connect(this.music);
     const lfo = ctx.createOscillator();
     const lfoAmt = ctx.createGain();
     lfo.frequency.value = 0.07;
@@ -94,7 +114,7 @@ export class AudioEngine {
     rf.Q.value = 0.4;
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = 0;
-    rain.connect(rf).connect(this.rainGain).connect(this.master);
+    rain.connect(rf).connect(this.rainGain).connect(this.ambience);
     rain.start();
 
     // Club bus.
@@ -103,7 +123,7 @@ export class AudioEngine {
     this.clubFilter.frequency.value = 200;
     this.clubGain = ctx.createGain();
     this.clubGain.gain.value = 0;
-    this.clubFilter.connect(this.clubGain).connect(this.master);
+    this.clubFilter.connect(this.clubGain).connect(this.music);
     this.nextBeatAt = ctx.currentTime + 0.1;
   }
 
@@ -133,18 +153,34 @@ export class AudioEngine {
     }
   }
 
-  sfx(kind: Sfx): void {
+  /** Sets the mixer levels (kept until the audio starts, then applied). */
+  setVolumes(v: Volumes): void {
+    this.volumes = { ...v };
+    this.applyVolumes();
+  }
+
+  private applyVolumes(): void {
     const ctx = this.ctx;
-    if (!ctx || !this.on) return;
+    if (!ctx) return;
+    this.music.gain.setTargetAtTime(fader(this.volumes.music), ctx.currentTime, 0.05);
+    this.effects.gain.setTargetAtTime(fader(this.volumes.effects), ctx.currentTime, 0.05);
+    this.ambience.gain.setTargetAtTime(fader(this.volumes.ambience), ctx.currentTime, 0.05);
+  }
+
+  /** @param gain 0..1 extra attenuation, e.g. by distance */
+  sfx(kind: Sfx, gain = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.on || gain <= 0.01) return;
     const t = ctx.currentTime;
     const tone = (freq: number, at: number, dur: number, type: OscillatorType = 'square', vol = 0.06): void => {
+      vol *= gain;
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = type;
       o.frequency.value = freq;
       g.gain.setValueAtTime(vol, at);
       g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      o.connect(g).connect(this.master);
+      o.connect(g).connect(this.effects);
       o.start(at);
       o.stop(at + dur + 0.02);
     };
@@ -173,16 +209,23 @@ export class AudioEngine {
         o.frequency.exponentialRampToValueAtTime(40, t + 0.6);
         g.gain.setValueAtTime(0.25, t);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-        o.connect(g).connect(this.master);
+        o.connect(g).connect(this.effects);
         o.start(t);
         o.stop(t + 0.85);
         break;
       }
       case 'door':
-        this.noiseHit(t, 0.35, 900, 0.12, this.master);
+        this.noiseHit(t, 0.35, 900, 0.12, this.effects);
         break;
       case 'step':
-        this.noiseHit(t, 0.05, 500 + Math.random() * 200, 0.025, this.master);
+        this.noiseHit(t, 0.05, 500 + Math.random() * 200, 0.025, this.effects);
+        break;
+      case 'honk':
+        // Two detuned horns, a short double beep.
+        for (const at of [t, t + 0.22]) {
+          tone(392, at, 0.16, 'square', 0.035);
+          tone(466, at, 0.16, 'sawtooth', 0.025);
+        }
         break;
     }
   }

@@ -26,6 +26,101 @@ export class Hud {
   private lastClock = '';
   private scale = 1;
   private half = 0;
+  private readonly compass = $('compass');
+  private readonly compassItems: { el: HTMLElement; dist: HTMLElement | null; angle: number; x: number; z: number }[] = [];
+  private readonly title = $('titlecard');
+  private titleTimer = 0;
+  /** Cached so the per-frame update never forces a layout read. */
+  private compassHalf = 0;
+  private compassOn = false;
+  /** Player preferences (Options → screen) and whether the current level has a map at all. */
+  private prefs = { minimap: true, compass: true };
+  private mapWanted = false;
+
+  constructor() {
+    window.addEventListener('resize', () => this.measureCompass());
+  }
+
+  private measureCompass(): void {
+    this.compassHalf = this.compass.clientWidth / 2;
+  }
+
+  /** Builds compass ticks (cardinals) and one marker per venue. Call once. */
+  buildCompass(markers: Iterable<MapMarker>): void {
+    const cardinals: [string, number][] = [['N', 0], ['E', -Math.PI / 2], ['S', Math.PI], ['W', Math.PI / 2]];
+    for (const [label, angle] of cardinals) {
+      const el = document.createElement('span');
+      el.className = 'cardinal';
+      el.textContent = label;
+      this.compass.append(el);
+      this.compassItems.push({ el, dist: null, angle, x: NaN, z: NaN });
+    }
+    for (const m of markers) {
+      const el = document.createElement('span');
+      el.className = 'venue';
+      el.style.setProperty('--c', hex(m.color));
+      el.title = m.name;
+      const dist = document.createElement('small');
+      el.append(dist);
+      this.compass.append(el);
+      this.compassItems.push({ el, dist, angle: 0, x: m.x, z: m.z });
+    }
+  }
+
+  /** Positions compass items for the camera heading (yaw convention: 0 = facing -z). */
+  updateCompass(px: number, pz: number, camYaw: number): void {
+    if (!this.compassOn) return;
+    const halfWidth = this.compassHalf;
+    for (const it of this.compassItems) {
+      let angle = it.angle;
+      if (it.dist) {
+        const dx = it.x - px;
+        const dz = it.z - pz;
+        angle = Math.atan2(-dx, -dz);
+        const text = `${Math.round(Math.hypot(dx, dz))}M`;
+        if (it.dist.textContent !== text) it.dist.textContent = text;
+      }
+      let rel = angle - camYaw;
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      const visible = Math.abs(rel) < Math.PI / 2;
+      it.el.style.opacity = visible ? String(1 - Math.abs(rel) / (Math.PI / 2) * 0.7) : '0';
+      it.el.style.transform = `translateX(${(-rel / (Math.PI / 2)) * halfWidth}px)`;
+    }
+  }
+
+  private showCompass(visible: boolean): void {
+    this.compassOn = visible;
+    this.compass.classList.toggle('hidden', !visible);
+    if (visible) this.measureCompass();
+  }
+
+  setVisited(count: number, total: number): void {
+    $('visited').textContent = `PLACES ${count}/${total}`;
+  }
+
+  /** Big cinematic venue title. */
+  titleCard(name: string, subtitle: string, color: number, badge?: string): void {
+    this.title.style.setProperty('--c', hex(color));
+    this.title.innerHTML = '';
+    const t = document.createElement('div');
+    t.className = 't';
+    t.textContent = name;
+    const sub = document.createElement('div');
+    sub.className = 's';
+    sub.textContent = subtitle;
+    this.title.append(t, sub);
+    if (badge) {
+      const b = document.createElement('div');
+      b.className = 'b';
+      b.textContent = badge;
+      this.title.append(b);
+    }
+    this.title.classList.remove('visible');
+    void this.title.offsetWidth; // restart the CSS animation
+    this.title.classList.add('visible');
+    window.clearTimeout(this.titleTimer);
+    this.titleTimer = window.setTimeout(() => this.title.classList.remove('visible'), 3200);
+  }
 
   setLocation(text: string): void {
     this.location.textContent = text;
@@ -57,12 +152,22 @@ export class Hud {
     this.fps.textContent = `${Math.round(fps)} FPS · ${pixelScale}×`;
   }
 
-  setPixelLabel(scale: number): void {
-    $('btn-pixel').textContent = `PIXEL ${scale}×`;
+  /** @param auto the game picks the size (shown instead of the number) */
+  setPixelLabel(scale: number, auto = false): void {
+    $('btn-pixel').textContent = auto ? 'PIXEL AUTO' : `PIXEL ${scale}×`;
   }
 
+  /** Map and compass belong to the street; the player can also switch either off. */
   showMap(visible: boolean): void {
-    this.map.classList.toggle('hidden', !visible);
+    this.mapWanted = visible;
+    this.map.classList.toggle('hidden', !(visible && this.prefs.minimap));
+    this.showCompass(visible && this.prefs.compass);
+  }
+
+  setPrefs(p: { minimap: boolean; compass: boolean; fps: boolean }): void {
+    this.prefs = { minimap: p.minimap, compass: p.compass };
+    this.fps.classList.toggle('hidden', !p.fps);
+    this.showMap(this.mapWanted);
   }
 
   /** Pre-renders the static street grid once. */

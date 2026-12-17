@@ -6,9 +6,6 @@
     <meta name="theme-color" content="#090b20" />
     <meta name="description" content="A rainy, explorable neon city rendered in pixel-art 3D." />
     <title>Neon Pixel City</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
   </head>
   <body>
     <canvas id="view" tabindex="0" aria-label="Neon Pixel City 3D view"></canvas>
@@ -17,15 +14,18 @@
       <div id="hud-tl">
         <div class="brand">NEON PIXEL CITY</div>
         <div><span id="clock">21:30</span> · <span id="location">STREET LEVEL</span></div>
+        <div id="visited"></div>
         <div id="fps"></div>
       </div>
+      <div id="compass" aria-hidden="true"></div>
+      <div id="titlecard" role="status" aria-live="polite"></div>
       <canvas id="minimap" width="168" height="168" aria-hidden="true"></canvas>
       <div id="prompt" role="status"></div>
       <div id="toast" role="status" aria-live="polite"></div>
       <div id="buttons">
         <button id="btn-rain" title="Toggle rain (R)">RAIN</button>
         <button id="btn-sound" title="Toggle sound (M)">SOUND</button>
-        <button id="btn-pixel" title="Cycle pixel size (P)">PIXEL 3×</button>
+        <button id="btn-pixel" title="Cycle pixel size (P)">PIXEL 2×</button>
         <button id="btn-help" title="Controls (H)">?</button>
       </div>
       <div id="touch-controls">
@@ -43,6 +43,7 @@
           <dt>WHEEL</dt><dd>ZOOM</dd>
           <dt>E / ENTER</dt><dd>ENTER · INTERACT</dd>
           <dt>R · M · P</dt><dd>RAIN · SOUND · PIXEL SIZE</dd>
+          <dt>V</dt><dd>COMPARE OLD / NEW LOOK</dd>
         </dl>
         <p>Follow the floating diamonds. Six places are open tonight.</p>
       </div>

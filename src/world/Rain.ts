@@ -35,6 +35,6 @@ export class Rain {
     const u = this.material.uniforms;
     u.uTime!.value = time;
     (u.uCenter!.value as THREE.Vector3).copy(center);
-    u.uOpacity!.value = 0.38 * amount;
+    u.uOpacity!.value = 0.3 * amount;
   }
 }

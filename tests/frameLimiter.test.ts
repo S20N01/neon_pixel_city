@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { FrameLimiter } from '../src/core/FrameLimiter';
+
+/** Simulates `seconds` of rAF ticks at `hz` and returns rendered frames per second. */
+function simulate(hz: number, cap: number, seconds = 5, jitterMs = 0.4): number {
+  const limiter = new FrameLimiter(cap);
+  let rendered = 0;
+  const ticks = Math.floor(seconds * hz);
+  for (let i = 0; i < ticks; i++) {
+    const jitter = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+    if (limiter.shouldRender((i * 1000) / hz + jitter * jitterMs)) rendered++;
+  }
+  return rendered / seconds;
+}
+
+describe('FrameLimiter', () => {
+  it.each([60, 75, 90, 120, 144, 165, 240])('holds ~60 FPS on a %i Hz display', hz => {
+    const fps = simulate(hz, 60);
+    expect(fps).toBeGreaterThanOrEqual(57);
+    expect(fps).toBeLessThanOrEqual(61);
+  });
+
+  it('never exceeds a slower display rate', () => {
+    expect(simulate(50, 60)).toBeCloseTo(50, 0);
+  });
+
+  it('resyncs after a long stall instead of bursting frames', () => {
+    const l = new FrameLimiter(60);
+    l.shouldRender(0);
+    l.shouldRender(5000); // tab was hidden for 5s
+    // The next tick a few ms later must not render a catch-up frame.
+    expect(l.shouldRender(5004)).toBe(false);
+    expect(l.shouldRender(5017)).toBe(true);
+  });
+});

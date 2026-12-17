@@ -1,9 +1,14 @@
 /**
  * Interiors: one shared room shell plus a small per-venue "set dresser".
  * Each venue gets props, its own lighting, and a couple of interactions.
+ *
+ * The rooms are dollhouses: the walls face inward, so the camera sees
+ * through whichever walls it is behind. Anything mounted flat on those walls
+ * (the exit door's frame, signs, screens, trims) is hidden with them, and a
+ * glowing marker on the floor shows the way out even when the exit wall is cut away.
  */
 import * as THREE from 'three';
-import { LANDMARKS, NEON, NEON_KEYS, type LandmarkDef, type LandmarkId, type NeonKey } from '../config';
+import { CAMERA, LANDMARKS, NEON, NEON_KEYS, type LandmarkDef, type LandmarkId, type NeonKey } from '../config';
 import { CollisionWorld } from '../core/Collision';
 import { Rng } from '../core/rng';
 import type { FrameContext, Interactable, Level } from '../game/Level';
@@ -22,6 +27,33 @@ const D = 14;
 const H = 5;
 
 type Updater = (t: number, dt: number) => void;
+
+/** The four walls: inward normal and distance from the room centre. Index 1 holds the exit. */
+const WALLS = [
+  { nx: 0, nz: 1, d: D / 2 }, // back, z = −D/2
+  { nx: 0, nz: -1, d: D / 2 }, // front, z = +D/2 (exit)
+  { nx: 1, nz: 0, d: W / 2 }, // left, x = −W/2
+  { nx: -1, nz: 0, d: W / 2 }, // right, x = +W/2
+] as const;
+/** Objects reaching no further than this into the room count as mounted on the wall. */
+const FIXTURE_DEPTH = 0.35;
+
+/** Objects mounted flat on each wall (indexed like WALLS). */
+function wallFixtures(scene: THREE.Scene): THREE.Object3D[][] {
+  const out: THREE.Object3D[][] = WALLS.map(() => []);
+  const box = new THREE.Box3();
+  for (const o of scene.children) {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Group || o instanceof THREE.Sprite)) continue;
+    box.setFromObject(o);
+    if (box.isEmpty()) continue;
+    WALLS.forEach((w, i) => {
+      // How far into the room the object reaches from this wall.
+      const reach = Math.max(box.min.x * w.nx, box.max.x * w.nx) + Math.max(box.min.z * w.nz, box.max.z * w.nz) + w.d;
+      if (reach <= FIXTURE_DEPTH) out[i]!.push(o);
+    });
+  }
+  return out;
+}
 
 class RoomBuilder {
   readonly updaters: Updater[] = [];
@@ -78,12 +110,17 @@ export class InteriorLevel implements Level {
   readonly world: CollisionWorld;
   readonly interactables: Interactable[];
   readonly spawn = { x: 0, z: D / 2 - 3.8, yaw: 0 };
-  readonly cameraBox = new THREE.Box3(new THREE.Vector3(-W / 2 + 0.3, 0.4, -D / 2 + 0.3), new THREE.Vector3(W / 2 - 0.3, H - 0.3, D / 2 - 0.3));
-  readonly bloom = { strength: 0.5, radius: 0.2, threshold: 0.88 };
+  readonly bloom = { strength: 0.45, radius: 0.2, threshold: 1.0 };
+  readonly view = CAMERA.interior;
   readonly id: LandmarkId;
   readonly name: string;
   readonly def: LandmarkDef;
   private readonly updaters: Updater[];
+  private readonly fixtures: THREE.Object3D[][];
+
+  groundAt(): number {
+    return 0;
+  }
 
   constructor(id: LandmarkId, hooks: InteriorHooks) {
     this.def = LANDMARKS.find(l => l.id === id)!;
@@ -93,12 +130,62 @@ export class InteriorLevel implements Level {
     const b = new RoomBuilder(this.scene, this.world);
     this.buildShell(b, hooks);
     DRESSERS[id](b, hooks);
+    this.fixtures = wallFixtures(this.scene);
+    this.buildExitMarker(b);
     this.updaters = b.updaters;
     this.interactables = b.interactables;
   }
 
   update(ctx: FrameContext): void {
     for (const u of this.updaters) u(ctx.time, ctx.dt);
+    // Hide what hangs on the walls the camera looks through.
+    const c = ctx.camera.position;
+    WALLS.forEach((w, i) => {
+      const seen = c.x * w.nx + c.z * w.nz + w.d > 0.2;
+      for (const o of this.fixtures[i]!) o.visible = seen;
+    });
+  }
+
+  /** Threshold strip, chevrons pulsing toward the door, and EXIT on the floor. */
+  private buildExitMarker(b: RoomBuilder): void {
+    const z = D / 2;
+    b.box(2.3, 0.02, 0.08, 0, 0.01, z - 0.14, b.glow('cyan', 2.2), false);
+    const chevrons = [0, 1, 2].map(i => {
+      const mat = new THREE.MeshBasicMaterial({ color: neonColor('cyan', 1) });
+      const g = new THREE.Group();
+      for (const s of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.07), mat);
+        arm.position.set(s * 0.15, 0.02, 0.15);
+        arm.rotation.y = s * (Math.PI / 4);
+        g.add(arm);
+      }
+      g.position.set(0, 0, z - 1.55 + i * 0.4);
+      b.scene.add(g);
+      return mat;
+    });
+    // A pulse that runs toward the door, one chevron after another.
+    const cyan = neonColor('cyan', 1);
+    b.updaters.push(t => {
+      chevrons.forEach((m, i) => {
+        const pulse = Math.max(0, Math.sin(t * 3.2 - i * 0.9));
+        m.color.copy(cyan).multiplyScalar(0.35 + 1.9 * pulse * pulse);
+      });
+    });
+    // On a dark floor plate, so it reads even in a glossy floor's highlight.
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 0.62).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x07060d, transparent: true, opacity: 0.88, depthWrite: false }),
+    );
+    plate.position.set(0, 0.015, z - 2.3);
+    plate.renderOrder = 1;
+    b.scene.add(plate);
+    const exit = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 2.1 * 0.19).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: neonSignTexture('EXIT', NEON.red), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color().setScalar(2.4) }),
+    );
+    exit.position.set(0, 0.02, z - 2.3);
+    exit.renderOrder = 2;
+    b.scene.add(exit);
   }
 
   private buildShell(b: RoomBuilder, hooks: InteriorHooks): void {
@@ -138,7 +225,7 @@ export class InteriorLevel implements Level {
       b.box(w, 0.08, d, x, H - 0.3, z, trim, false);
     }
     b.light(accent, 60, 0, H - 0.6, 0, 24);
-    b.light(0xffffff, 25, 0, H - 0.6, D / 2 - 3, 14);
+    b.light(0xffffff, 18, 0, H - 0.6, D / 2 - 3, 14);
 
     // Exit door on the +z wall.
     const frame = b.glow('cyan', 3);

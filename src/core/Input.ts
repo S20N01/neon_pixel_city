@@ -3,7 +3,7 @@
  * on the left half, camera drag on the right half). Systems read a polled
  * snapshot each frame; discrete actions are edge-triggered and consumed.
  */
-export type Action = 'interact' | 'jump' | 'rain' | 'sound' | 'pixel' | 'help';
+export type Action = 'interact' | 'jump' | 'rain' | 'sound' | 'pixel' | 'help' | 'look' | 'menu';
 
 const ACTION_KEYS: Record<string, Action> = {
   KeyE: 'interact',
@@ -13,6 +13,9 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyM: 'sound',
   KeyP: 'pixel',
   KeyH: 'help',
+  KeyV: 'look',
+  Escape: 'menu',
+  KeyO: 'menu',
 };
 
 export class Input {
@@ -24,6 +27,9 @@ export class Input {
   lookY = 0;
   zoom = 0;
   enabled = false;
+  /** Camera turn speed multiplier and vertical drag direction (Options → controls). */
+  lookSpeed = 1;
+  invertY = false;
 
   private readonly keys = new Set<string>();
   private readonly pending = new Set<Action>();
@@ -63,8 +69,8 @@ export class Input {
     const k = (c: string): number => (this.keys.has(c) ? 1 : 0);
     let x = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
     let y = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown');
-    if (this.keys.has('KeyQ')) this.lookX -= 0.035;
-    if (this.keys.has('KeyC')) this.lookX += 0.035;
+    if (this.keys.has('KeyQ')) this.lookX -= 0.035 * this.lookSpeed;
+    if (this.keys.has('KeyC')) this.lookX += 0.035 * this.lookSpeed;
     if (this.stick) {
       const r = 48;
       x = Math.max(-1, Math.min(1, (this.stick.x - this.stick.ox) / r));
@@ -84,6 +90,18 @@ export class Input {
     this.lookX = this.lookY = this.zoom = 0;
   }
 
+  /** Lets go of everything held (keys, drags, the stick), e.g. when a menu opens. */
+  release(): void {
+    this.keys.clear();
+    this.pending.clear();
+    this.look = null;
+    this.stick = null;
+    this.showStick();
+    this.move.x = this.move.y = 0;
+    this.sprint = false;
+    this.endFrame();
+  }
+
   private onDown(e: PointerEvent): void {
     if (!this.enabled) return;
     this.surface.setPointerCapture(e.pointerId);
@@ -101,9 +119,9 @@ export class Input {
       this.stick.y = e.clientY;
       this.showStick();
     } else if (this.look?.id === e.pointerId) {
-      const s = e.pointerType === 'touch' ? 0.009 : 0.005;
+      const s = (e.pointerType === 'touch' ? 0.009 : 0.005) * this.lookSpeed;
       this.lookX -= (e.clientX - this.look.x) * s;
-      this.lookY += (e.clientY - this.look.y) * s;
+      this.lookY += (e.clientY - this.look.y) * s * (this.invertY ? -1 : 1);
       this.look.x = e.clientX;
       this.look.y = e.clientY;
     }

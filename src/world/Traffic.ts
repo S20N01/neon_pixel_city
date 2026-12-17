@@ -34,12 +34,14 @@ export class Traffic {
   constructor(roadLines: number[], extent: number, seed = 99) {
     const rng = new Rng(seed);
     this.span = extent + 400;
-    const altitudes = [7, 19, 31, 46];
+    // Each axis gets its own altitudes so crossing lanes never meet, and both
+    // stay above the street cables and signal masts (max ~16 m).
+    const altitudes = { 0: [24, 40], 1: [32, 48] } as const;
     for (const line of roadLines) {
       for (const axis of [0, 1] as const) {
-        for (const y of altitudes) {
+        for (const y of altitudes[axis]) {
           for (const dir of [1, -1] as const) {
-            const count = rng.int(1, 3);
+            const count = rng.int(1, 2);
             for (let i = 0; i < count; i++) {
               this.cars.push({ axis, line, lane: dir * 2.2, y: y + rng.range(-1, 1), dir, speed: rng.range(14, 30), phase: rng.next() * this.span });
             }

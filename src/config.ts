@@ -18,15 +18,15 @@ export const NEON_KEYS = Object.keys(NEON) as NeonKey[];
 
 export const CITY = {
   seed: 0x5eed_c17,
-  /** Playable blocks per side. */
-  blocks: 7,
+  /** Playable blocks per side. Small on purpose: detail over sprawl. */
+  blocks: 5,
   /** Decorative (non-collidable) block rings drawn beyond the city limit. */
-  backdropRings: 3,
+  backdropRings: 2,
   blockSize: 36,
   roadWidth: 12,
   sidewalk: 3,
   /** Grid coordinates of the open central plaza. */
-  plaza: [3, 3] as const,
+  plaza: [2, 2] as const,
 } as const;
 
 export const PLAYER = {
@@ -39,24 +39,57 @@ export const PLAYER = {
   interactRange: 3.6,
 } as const;
 
+export interface CameraView {
+  readonly fov: number;
+  /** Minimum near clip plane. */
+  readonly near: number;
+  /**
+   * Diorama cross-section: the near plane follows the boom so everything more
+   * than this many metres in front of the player (toward the lens) is clipped.
+   */
+  readonly clipAhead: number;
+  readonly distance: number;
+  readonly minDistance: number;
+  readonly maxDistance: number;
+  readonly pitch: number;
+  readonly minPitch: number;
+  readonly maxPitch: number;
+  readonly lookHeight: number;
+  /** Pull the camera in front of walls instead of seeing through them (diorama views don't). */
+  readonly collide: boolean;
+  /** Depth of field: sharp zone around the focus plane, in metres. */
+  readonly focusRange: number;
+  /** Tilt-shift band strength toward the top/bottom of the frame. */
+  readonly tilt: number;
+}
+
 export const CAMERA = {
-  fov: 62,
-  distance: 7,
-  minDistance: 2.5,
-  maxDistance: 16,
-  pitch: 0.32,
-  minPitch: -0.15,
-  maxPitch: 1.25,
-  lookHeight: 1.5,
-} as const;
+  /** Telephoto diorama: long lens, high angle, buildings dissolve when in the way. */
+  street: { fov: 30, near: 4, clipAhead: 9, distance: 14, minDistance: 9, maxDistance: 28, pitch: 0.6, minPitch: 0.3, maxPitch: 1.1, lookHeight: 1.1, collide: false, focusRange: 4.5, tilt: 0.38 },
+  /**
+   * Dollhouse: the room shell faces inward, so from outside the camera sees
+   * straight through the near wall and ceiling into the set.
+   */
+  interior: { fov: 34, near: 0.5, clipAhead: 3.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.7, minPitch: 0.45, maxPitch: 1.1, lookHeight: 1, collide: false, focusRange: 3, tilt: 0.3 },
+} as const satisfies Record<string, CameraView>;
 
 export const RENDER = {
-  /** Screen pixels per rendered pixel. Higher = chunkier and faster. */
-  defaultPixelScale: 3,
-  pixelScales: [2, 3, 4, 5] as const,
-  /** Frame-time budget (ms) before the adaptive scaler chunks pixels up. */
-  frameBudgetMs: 24,
-  colorLevels: 28,
+  /**
+   * Target render height in pixels. The default pixel scale is picked so the
+   * frame is about this tall (720p → 2×, 1080p → 3×, 1440p → 4×): chunky
+   * enough that the 3D scene reads as pixel art. The adaptive scaler may go
+   * chunkier still on weak GPUs.
+   */
+  targetHeight: 360,
+  /** Row target of the previous HD-2D look (kept for the look comparison). */
+  hd2dTargetHeight: 540,
+  pixelScales: [1, 2, 3, 4] as const,
+  /** Hard render cap. Smooth, even pacing beats a jittery 90+. */
+  maxFps: 60,
+  /** Floor: below this the adaptive scaler makes pixels chunkier. */
+  minFps: 45,
+  /** Posterize levels per channel (with ordered dither): subtle, just enough to kill banding. */
+  colorLevels: 64,
 } as const;
 
 export const TIME = {
@@ -79,12 +112,13 @@ export interface LandmarkDef {
 }
 
 export const LANDMARKS = [
-  { id: 'noodle', name: 'NEON NOODLES', subtitle: 'HOT BROTH · OPEN LATE', color: 'orange', block: [1, 1], face: 's', height: 11 },
-  { id: 'arcade', name: 'PIXEL PALACE', subtitle: 'INSERT COIN · STAY AWHILE', color: 'magenta', block: [3, 2], face: 's', height: 14 },
-  { id: 'hacker', name: 'NULL SPACE', subtitle: 'ACCESS GRANTED', color: 'green', block: [5, 1], face: 'w', height: 22 },
-  { id: 'shop', name: '24/7 MART', subtitle: 'EVERYTHING YOU NEED', color: 'yellow', block: [1, 4], face: 'e', height: 9 },
-  { id: 'apartment', name: 'HOME / 08', subtitle: 'YOUR LITTLE CORNER', color: 'purple', block: [3, 4], face: 'n', height: 38 },
-  { id: 'club', name: 'AFTERGLOW', subtitle: 'TONIGHT IS YOURS', color: 'cyan', block: [5, 5], face: 'w', height: 16 },
+  // A downtown square: four venues face the plaza, two more around the corner.
+  { id: 'noodle', name: 'NEON NOODLES', subtitle: 'HOT BROTH · OPEN LATE', color: 'orange', block: [1, 2], face: 'e', height: 11 },
+  { id: 'arcade', name: 'PIXEL PALACE', subtitle: 'INSERT COIN · STAY AWHILE', color: 'magenta', block: [2, 1], face: 's', height: 14 },
+  { id: 'hacker', name: 'NULL SPACE', subtitle: 'ACCESS GRANTED', color: 'green', block: [3, 3], face: 'n', height: 22 },
+  { id: 'shop', name: '24/7 MART', subtitle: 'EVERYTHING YOU NEED', color: 'yellow', block: [1, 1], face: 's', height: 9 },
+  { id: 'apartment', name: 'HOME / 08', subtitle: 'YOUR LITTLE CORNER', color: 'purple', block: [2, 3], face: 'n', height: 38 },
+  { id: 'club', name: 'AFTERGLOW', subtitle: 'TONIGHT IS YOURS', color: 'cyan', block: [3, 2], face: 'w', height: 16 },
 ] as const satisfies readonly LandmarkDef[];
 
 export type LandmarkId = (typeof LANDMARKS)[number]['id'];

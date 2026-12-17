@@ -9,7 +9,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
     rolldownOptions: {
       output: {
-        advancedChunks: { groups: [{ name: 'three', test: /node_modules[\\/]three/ }] },
+        codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three/ }] },
       },
     },
   },

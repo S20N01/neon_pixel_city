@@ -1,11 +1,20 @@
 /**
  * Pure, deterministic city generation. No three.js in here: this module only
- * produces plain data, which keeps it unit-testable and lets the renderer and
- * the collision world consume exactly the same layout.
+ * produces plain data, which keeps it unit-testable and lets the renderer,
+ * the simulation and the collision world consume exactly the same layout.
+ *
+ * Placement is rule-based so the city reads as plausible:
+ *  - signs and blade banners only hang on facades that face a street
+ *  - hydrants sit near corners, bins beside lamps, shelters mid-block
+ *  - cables span a street between two facades that actually face each other
+ *  - nothing blocks a door, a crosswalk landing or the pedestrian path
  */
-import { CITY, LANDMARKS, NEON_KEYS, type Face, type LandmarkDef, type NeonKey } from '../config';
+import { CITY, LANDMARKS, NEON_KEYS, type Face, type LandmarkDef, type LandmarkId, type NeonKey } from '../config';
 import { Rng } from '../core/rng';
 import type { Box } from '../core/Collision';
+
+/** Bit flags for which tower faces look onto a road. */
+export const FACE = { px: 1, nx: 2, pz: 4, nz: 8 } as const;
 
 export interface Tower {
   x: number;
@@ -21,6 +30,15 @@ export interface Tower {
   neonEdges: boolean;
   /** Part of the far skyline, not reachable. */
   backdrop: boolean;
+  /** FACE bitmask of facades that front a street. */
+  roadFaces: number;
+}
+
+export interface CityBlock extends Box {
+  i: number;
+  j: number;
+  plaza: boolean;
+  landmark: LandmarkId | null;
 }
 
 export interface LandmarkPlacement {
@@ -36,6 +54,7 @@ export interface LandmarkPlacement {
   door: { x: number; z: number };
   /** Y rotation that turns a -z facing object to face `front`. */
   rotY: number;
+  block: number;
 }
 
 export interface Billboard {
@@ -48,17 +67,55 @@ export interface Billboard {
   variant: number;
 }
 
+/** Vertical neon blade sign sticking out from a facade. */
+export interface Banner {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  h: number;
+  variant: number;
+}
+
+export interface Prop {
+  kind: 'hydrant' | 'bin' | 'shelter' | 'bench';
+  x: number;
+  z: number;
+  /** Y rotation for a -z facing model (front faces the road / centre). */
+  rotY: number;
+}
+
+export interface Cable {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  sag: number;
+  lanterns: boolean;
+  tint: NeonKey;
+}
+
 export interface CityLayout {
   pitch: number;
   extent: number;
   origin: number;
-  blocks: Box[];
+  /** Playable blocks in row-major order: index = j * CITY.blocks + i. */
+  blocks: CityBlock[];
   towers: Tower[];
   landmarks: LandmarkPlacement[];
   colliders: Box[];
   lamps: { x: number; z: number; rotY: number }[];
   vending: { x: number; z: number; rotY: number; tint: NeonKey }[];
   billboards: Billboard[];
+  banners: Banner[];
+  props: Prop[];
+  cables: Cable[];
+  /** Steaming manholes in the roads. */
+  vents: { x: number; z: number }[];
+  /** Signalised road intersections (centre points). */
+  intersections: { x: number; z: number }[];
   /** Road centre lines (city interior), used for traffic and markings. */
   roadLines: number[];
   plaza: { x: number; z: number; radius: number };
@@ -67,6 +124,23 @@ export interface CityLayout {
 }
 
 export const BILLBOARD_VARIANTS = 8;
+export const BANNER_VARIANTS = 8;
+/** Inset of the pedestrian walking loop from the block edge (metres). */
+export const WALK_INSET = CITY.sidewalk * 0.62;
+/** Signal poles stand this far inside each block corner. */
+export const SIGNAL_INSET = 0.7;
+/** Sidewalks (every block, including the plaza) are raised kerb-high above the road. */
+export const SIDEWALK_HEIGHT = 0.16;
+
+/** Floor height at (x, z): sidewalk level on any block, road level elsewhere. */
+export function groundHeight(layout: Pick<CityLayout, 'origin' | 'pitch'>, x: number, z: number): number {
+  const half = CITY.roadWidth / 2;
+  const on = (v: number): boolean => {
+    const local = (((v - layout.origin) % layout.pitch) + layout.pitch) % layout.pitch;
+    return local > half && local < half + CITY.blockSize;
+  };
+  return on(x) && on(z) ? SIDEWALK_HEIGHT : 0;
+}
 
 const FACE_NORMAL: Record<Face, { x: number; z: number }> = {
   n: { x: 0, z: -1 },
@@ -99,6 +173,11 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
     lamps: [],
     vending: [],
     billboards: [],
+    banners: [],
+    props: [],
+    cables: [],
+    vents: [],
+    intersections: [],
     roadLines: [],
     plaza: { x: 0, z: 0, radius: 0 },
     spawn: { x: 0, z: 0, yaw: 0 },
@@ -106,6 +185,7 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
   };
 
   for (let i = 1; i < n; i++) layout.roadLines.push(origin + i * pitch);
+  for (const z of layout.roadLines) for (const x of layout.roadLines) layout.intersections.push({ x, z });
 
   const blockRect = (i: number, j: number): Box => ({
     minX: origin + i * pitch + roadWidth / 2,
@@ -114,35 +194,33 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
     maxZ: origin + j * pitch + roadWidth / 2 + blockSize,
   });
 
-  const landmarkByBlock = new Map<string, LandmarkDef>(LANDMARKS.map(l => [`${l.block[0]},${l.block[1]}`, l]));
+  const landmarkByBlock = new Map<string, (typeof LANDMARKS)[number]>(LANDMARKS.map(l => [`${l.block[0]},${l.block[1]}`, l]));
 
   for (let j = -backdropRings; j < n + backdropRings; j++) {
     for (let i = -backdropRings; i < n + backdropRings; i++) {
-      const block = blockRect(i, j);
+      const rect = blockRect(i, j);
       const backdrop = i < 0 || j < 0 || i >= n || j >= n;
       // Taller towers toward the city centre; the skyline rises behind the limit.
       const dist = Math.hypot(i - centre, j - centre) / (centre + backdropRings);
       const heightBias = backdrop ? 0.7 + rng.next() * 0.6 : 1.15 - dist * 0.8;
-      if (!backdrop) layout.blocks.push(block);
-
       const inner: Box = {
-        minX: block.minX + sidewalk,
-        minZ: block.minZ + sidewalk,
-        maxX: block.maxX - sidewalk,
-        maxZ: block.maxZ - sidewalk,
+        minX: rect.minX + sidewalk,
+        minZ: rect.minZ + sidewalk,
+        maxX: rect.maxX - sidewalk,
+        maxZ: rect.maxZ - sidewalk,
       };
+      const isPlaza = !backdrop && i === CITY.plaza[0] && j === CITY.plaza[1];
+      const landmark = backdrop ? undefined : landmarkByBlock.get(`${i},${j}`);
+      if (!backdrop) layout.blocks.push({ ...rect, i, j, plaza: isPlaza, landmark: landmark?.id ?? null });
 
-      if (!backdrop && i === CITY.plaza[0] && j === CITY.plaza[1]) {
-        buildPlaza(layout, block, rng);
+      if (isPlaza) {
+        buildPlaza(layout, rect, rng);
         continue;
       }
-
-      const landmark = backdrop ? undefined : landmarkByBlock.get(`${i},${j}`);
       let lotArea = inner;
-      if (landmark) lotArea = placeLandmark(layout, landmark, inner, rng);
-
-      subdivide(layout, lotArea, rng, heightBias, backdrop);
-      if (!backdrop) placeLamps(layout, block);
+      if (landmark) lotArea = placeLandmark(layout, landmark, inner, rng, layout.blocks.length - 1);
+      subdivide(layout, lotArea, inner, rng, heightBias, backdrop);
+      if (!backdrop) placeLamps(layout, rect);
     }
   }
 
@@ -150,9 +228,16 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
     if (t.backdrop || t.y0 > 0) continue;
     layout.colliders.push({ minX: t.x - t.w / 2, minZ: t.z - t.d / 2, maxX: t.x + t.w / 2, maxZ: t.z + t.d / 2, maxY: t.h });
   }
+  placeSignalPoles(layout);
+  placeStreetProps(layout, rng);
   placeBillboards(layout, rng);
+  placeBanners(layout, rng);
+  placeCables(layout, rng);
+  placeVents(layout, rng);
   return layout;
 }
+
+// ── Blocks ─────────────────────────────────────────────────────────────
 
 function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
   const cx = (block.minX + block.maxX) / 2;
@@ -162,18 +247,26 @@ function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
   layout.spawn = { x: cx, z: cz + 10, yaw: 0 };
   // Vending machines on the four plaza corners, facing inward.
   const inset = 6;
-  const corners: [number, number][] = [
+  for (const [x, z] of [
     [block.minX + inset, block.minZ + inset],
     [block.maxX - inset, block.minZ + inset],
     [block.minX + inset, block.maxZ - inset],
     [block.maxX - inset, block.maxZ - inset],
-  ];
-  for (const [x, z] of corners) addVending(layout, x, z, yawFor({ x: Math.sign(cx - x), z: 0 }), rng.pick(NEON_KEYS));
+  ] as const) {
+    addVending(layout, x, z, yawFor({ x: Math.sign(cx - x), z: 0 }), rng.pick(NEON_KEYS));
+  }
+  // Benches on a ring, all facing the hologram.
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+    const x = cx + Math.cos(a) * 9;
+    const z = cz + Math.sin(a) * 9;
+    addProp(layout, { kind: 'bench', x, z, rotY: yawFor({ x: -Math.cos(a), z: -Math.sin(a) }) });
+  }
   placeLamps(layout, block);
 }
 
 /** Puts the landmark on the requested face and returns the remaining lot area behind it. */
-function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rng): Box {
+function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rng, block: number): Box {
   const front = FACE_NORMAL[def.face];
   const depth = 14;
   const width = 20;
@@ -186,7 +279,7 @@ function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rn
   const z = alongX ? (front.z > 0 ? inner.maxZ - depth / 2 : inner.minZ + depth / 2) : cz;
   const faceX = x + (front.x * w) / 2;
   const faceZ = z + (front.z * d) / 2;
-  const placement: LandmarkPlacement = {
+  layout.landmarks.push({
     def,
     x,
     z,
@@ -196,9 +289,9 @@ function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rn
     front,
     door: { x: faceX + front.x * 1.2, z: faceZ + front.z * 1.2 },
     rotY: yawFor(front),
-  };
-  layout.landmarks.push(placement);
-  layout.towers.push({ x, z, w, d, h: def.height, y0: 0, seed: rng.next(), tint: def.color, neonEdges: false, backdrop: false });
+    block,
+  });
+  layout.towers.push({ x, z, w, d, h: def.height, y0: 0, seed: rng.next(), tint: def.color, neonEdges: false, backdrop: false, roadFaces: roadFacesOf(x, z, w, d, inner) });
 
   // Vending machines flank the entrance on the open sidewalk strips.
   const side = { x: -front.z, z: front.x };
@@ -219,7 +312,18 @@ function addVending(layout: CityLayout, x: number, z: number, rotY: number, tint
   layout.colliders.push({ minX: x - 0.6, minZ: z - 0.6, maxX: x + 0.6, maxZ: z + 0.6, maxY: 2 });
 }
 
-function subdivide(layout: CityLayout, area: Box, rng: Rng, heightBias: number, backdrop: boolean): void {
+/** A facade "faces the road" when it sits on the block's outer building line. */
+function roadFacesOf(x: number, z: number, w: number, d: number, inner: Box): number {
+  const tol = 2.2;
+  let m = 0;
+  if (x + w / 2 > inner.maxX - tol) m |= FACE.px;
+  if (x - w / 2 < inner.minX + tol) m |= FACE.nx;
+  if (z + d / 2 > inner.maxZ - tol) m |= FACE.pz;
+  if (z - d / 2 < inner.minZ + tol) m |= FACE.nz;
+  return m;
+}
+
+function subdivide(layout: CityLayout, area: Box, inner: Box, rng: Rng, heightBias: number, backdrop: boolean): void {
   const aw = area.maxX - area.minX;
   const ad = area.maxZ - area.minZ;
   if (aw < 4 || ad < 4) return;
@@ -236,10 +340,10 @@ function subdivide(layout: CityLayout, area: Box, rng: Rng, heightBias: number, 
       const z = area.minZ + r * (ld + gap) + ld / 2;
       const h = Math.max(8, (10 + Math.pow(rng.next(), 1.7) * 75) * heightBias);
       const tint = rng.pick(NEON_KEYS);
-      layout.towers.push({ x, z, w, d, h, y0: 0, seed: rng.next(), tint, neonEdges: rng.chance(0.28), backdrop });
+      layout.towers.push({ x, z, w, d, h, y0: 0, seed: rng.next(), tint, neonEdges: rng.chance(0.28), backdrop, roadFaces: roadFacesOf(x, z, w, d, inner) });
       if (h > 34 && rng.chance(0.55)) {
         const k = rng.range(0.5, 0.75);
-        layout.towers.push({ x, z, w: w * k, d: d * k, h: h * rng.range(0.2, 0.45), y0: h, seed: rng.next(), tint, neonEdges: rng.chance(0.5), backdrop });
+        layout.towers.push({ x, z, w: w * k, d: d * k, h: h * rng.range(0.2, 0.45), y0: h, seed: rng.next(), tint, neonEdges: rng.chance(0.5), backdrop, roadFaces: 0 });
       }
     }
   }
@@ -267,28 +371,117 @@ function placeLamps(layout: CityLayout, block: Box): void {
   }
 }
 
+// ── Street furniture ───────────────────────────────────────────────────
+
+/** One signal pole inside each block corner that touches an intersection. */
+function placeSignalPoles(layout: CityLayout): void {
+  const half = CITY.roadWidth / 2 + SIGNAL_INSET;
+  for (const c of layout.intersections) {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const x = c.x + sx * half;
+      const z = c.z + sz * half;
+      layout.colliders.push({ minX: x - 0.15, minZ: z - 0.15, maxX: x + 0.15, maxZ: z + 0.15, maxY: 5 });
+    }
+  }
+}
+
+function addProp(layout: CityLayout, p: Prop): void {
+  layout.props.push(p);
+  const r = PROP_RADIUS[p.kind];
+  // Shelters are long along their facing axis; everything else is roughly round.
+  const alongX = Math.abs(Math.sin(p.rotY)) < 0.5;
+  const rx = p.kind === 'shelter' ? (alongX ? 2.1 : 0.6) : r;
+  const rz = p.kind === 'shelter' ? (alongX ? 0.6 : 2.1) : r;
+  layout.colliders.push({ minX: p.x - rx, minZ: p.z - rz, maxX: p.x + rx, maxZ: p.z + rz, maxY: p.kind === 'shelter' ? 2.6 : 1 });
+}
+
+const PROP_RADIUS: Record<Prop['kind'], number> = { hydrant: 0.25, bin: 0.35, shelter: 2.1, bench: 0.6 };
+
+/**
+ * Hydrants near a corner of every block, bins beside some lamps, and a few
+ * bus shelters mid-block on sides without a venue entrance. Every candidate
+ * is rejected if it would crowd a door, a lamp, a crosswalk landing or
+ * another prop.
+ */
+function placeStreetProps(layout: CityLayout, rng: Rng): void {
+  const taken: { x: number; z: number; r: number }[] = [
+    ...layout.lamps.map(l => ({ x: l.x, z: l.z, r: 1 })),
+    ...layout.landmarks.map(l => ({ x: l.door.x, z: l.door.z, r: 5 })),
+    ...layout.vending.map(v => ({ x: v.x, z: v.z, r: 1.2 })),
+  ];
+  const free = (x: number, z: number, r: number): boolean => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
+  const claim = (p: Prop, r: number): void => {
+    taken.push({ x: p.x, z: p.z, r });
+    addProp(layout, p);
+  };
+  // Positions along each side of a block: (x, z, outward normal).
+  const sidePoint = (b: Box, side: number, t: number, inset: number): { x: number; z: number; n: { x: number; z: number } } => {
+    switch (side) {
+      case 0: return { x: b.minX + t, z: b.minZ + inset, n: { x: 0, z: -1 } };
+      case 1: return { x: b.maxX - inset, z: b.minZ + t, n: { x: 1, z: 0 } };
+      case 2: return { x: b.maxX - t, z: b.maxZ - inset, n: { x: 0, z: 1 } };
+      default: return { x: b.minX + inset, z: b.maxZ - t, n: { x: -1, z: 0 } };
+    }
+  };
+  const size = CITY.blockSize;
+
+  for (const b of layout.blocks) {
+    if (b.plaza) continue;
+    // Hydrant: ~3.5 m from a corner, on the kerb side of the sidewalk.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const p = sidePoint(b, rng.int(0, 3), rng.chance(0.5) ? 3.5 : size - 3.5, 1.0);
+      if (free(p.x, p.z, 0.6)) {
+        claim({ kind: 'hydrant', x: p.x, z: p.z, rotY: yawFor(p.n) }, 0.6);
+        break;
+      }
+    }
+    // Bus shelter mid-block on one side that isn't a venue frontage (40% of blocks).
+    if (rng.chance(0.4)) {
+      const lm = b.landmark ? layout.landmarks.find(l => l.def.id === b.landmark) : undefined;
+      const side = rng.int(0, 3);
+      const p = sidePoint(b, side, size / 2 + rng.range(-4, 4), 0.85);
+      const facesVenue = lm && lm.front.x === p.n.x && lm.front.z === p.n.z;
+      if (!facesVenue && free(p.x, p.z, 2.6)) claim({ kind: 'shelter', x: p.x, z: p.z, rotY: yawFor(p.n) }, 2.6);
+    }
+  }
+  // Bins next to roughly a third of the lamps.
+  for (const l of layout.lamps) {
+    if (!rng.chance(0.35)) continue;
+    // Offset along the kerb (perpendicular to the lamp's facing).
+    const ax = Math.cos(l.rotY);
+    const az = -Math.sin(l.rotY);
+    const x = l.x + ax * 1.1;
+    const z = l.z + az * 1.1;
+    if (free(x, z, 0.4)) claim({ kind: 'bin', x, z, rotY: l.rotY }, 0.4);
+  }
+}
+
+// ── Facade signage ─────────────────────────────────────────────────────
+
+const FACES: { bit: number; x: number; z: number }[] = [
+  { bit: FACE.px, x: 1, z: 0 },
+  { bit: FACE.nx, x: -1, z: 0 },
+  { bit: FACE.pz, x: 0, z: 1 },
+  { bit: FACE.nz, x: 0, z: -1 },
+];
+
+const isLandmarkTower = (layout: CityLayout, t: Tower): boolean => layout.landmarks.some(l => l.x === t.x && l.z === t.z);
+
 function placeBillboards(layout: CityLayout, rng: Rng): void {
   const lim = layout.extent / 2 + layout.pitch * 1.5;
   for (const t of layout.towers) {
-    if (t.y0 > 0 || t.h < 18 || Math.abs(t.x) > lim || Math.abs(t.z) > lim) continue;
-    if (layout.landmarks.some(l => l.x === t.x && l.z === t.z) || !rng.chance(0.45)) continue;
-    // Face the side pointing away from the block centre (toward a road).
-    const faces: { x: number; z: number }[] = [
-      { x: 1, z: 0 },
-      { x: -1, z: 0 },
-      { x: 0, z: 1 },
-      { x: 0, z: -1 },
-    ];
-    const f = rng.pick(faces);
+    if (t.y0 > 0 || t.h < 18 || !t.roadFaces || Math.abs(t.x) > lim || Math.abs(t.z) > lim) continue;
+    if (isLandmarkTower(layout, t) || !rng.chance(0.5)) continue;
+    const f = rng.pick(FACES.filter(f => t.roadFaces & f.bit));
     const faceW = f.x !== 0 ? t.d : t.w;
     const w = Math.min(faceW - 1, rng.range(5, 9));
     if (w < 3) continue;
     const h = w * rng.range(0.4, 0.6);
-    const y = rng.range(7, Math.min(t.h - h / 2 - 1, 30));
+    const y = rng.range(8, Math.min(t.h - h / 2 - 1, 30));
     layout.billboards.push({
-      x: t.x + (f.x * (t.w / 2 + 0.12)),
+      x: t.x + f.x * (t.w / 2 + 0.12),
       y,
-      z: t.z + (f.z * (t.d / 2 + 0.12)),
+      z: t.z + f.z * (t.d / 2 + 0.12),
       // PlaneGeometry faces +z, so rotate +z onto the face normal.
       rotY: Math.atan2(f.x, f.z),
       w,
@@ -297,3 +490,86 @@ function placeBillboards(layout: CityLayout, rng: Rng): void {
     });
   }
 }
+
+function placeBanners(layout: CityLayout, rng: Rng): void {
+  const lim = layout.extent / 2;
+  for (const t of layout.towers) {
+    if (t.backdrop || t.y0 > 0 || t.h < 16 || !t.roadFaces || !rng.chance(0.4)) continue;
+    if (isLandmarkTower(layout, t) || Math.abs(t.x) > lim || Math.abs(t.z) > lim) continue;
+    const f = rng.pick(FACES.filter(f => t.roadFaces & f.bit));
+    const side = rng.chance(0.5) ? 1 : -1;
+    const h = rng.range(5, 8);
+    // Blade sits on a street facade near a corner, sticking straight out over the sidewalk.
+    const x = f.x !== 0 ? t.x + f.x * (t.w / 2 + 0.75) : t.x + side * (t.w / 2 - 0.6);
+    const z = f.z !== 0 ? t.z + f.z * (t.d / 2 + 0.75) : t.z + side * (t.d / 2 - 0.6);
+    const yMax = Math.min(16, t.h - 1) - h / 2;
+    const y = Math.max(3.4 + h / 2, rng.range(4.5 + h / 2, yMax));
+    layout.banners.push({ x, y, z, rotY: f.x !== 0 ? 0 : Math.PI / 2, h, variant: rng.int(0, BANNER_VARIANTS - 1) });
+  }
+}
+
+/**
+ * Overhead cables strung across a street between two facades that face each
+ * other. Some carry paper lanterns. Endpoints sit exactly on the facades.
+ */
+function placeCables(layout: CityLayout, rng: Rng): void {
+  const city = layout.towers.filter(t => !t.backdrop && t.y0 === 0 && t.roadFaces && !isLandmarkTower(layout, t));
+  const gapMax = CITY.roadWidth + CITY.sidewalk * 2 + 4.5;
+  for (const a of city) {
+    for (const b of city) {
+      // Across a street running along z: a's +x face looks at b's -x face.
+      const pairX = a.roadFaces & FACE.px && b.roadFaces & FACE.nx && b.x > a.x;
+      const pairZ = a.roadFaces & FACE.pz && b.roadFaces & FACE.nz && b.z > a.z;
+      if (!pairX && !pairZ) continue;
+      const faceA = pairX ? a.x + a.w / 2 : a.z + a.d / 2;
+      const faceB = pairX ? b.x - b.w / 2 : b.z - b.d / 2;
+      const gap = faceB - faceA;
+      if (gap < CITY.roadWidth || gap > gapMax) continue;
+      // Overlap of the two facades along the street.
+      const lo = Math.max(pairX ? a.z - a.d / 2 : a.x - a.w / 2, pairX ? b.z - b.d / 2 : b.x - b.w / 2) + 1;
+      const hi = Math.min(pairX ? a.z + a.d / 2 : a.x + a.w / 2, pairX ? b.z + b.d / 2 : b.x + b.w / 2) - 1;
+      if (hi - lo < 2 || !rng.chance(0.35)) continue;
+      const top = Math.min(a.h, b.h) - 1;
+      if (top < 8) continue;
+      const along = rng.range(lo, hi);
+      const y1 = rng.range(7, Math.min(top, 16));
+      const y2 = Math.min(top, Math.max(6.5, y1 + rng.range(-1.5, 1.5)));
+      layout.cables.push(
+        pairX
+          ? { ax: faceA, ay: y1, az: along, bx: faceB, by: y2, bz: along, sag: rng.range(0.8, 2), lanterns: rng.chance(0.35), tint: rng.pick(NEON_KEYS) }
+          : { ax: along, ay: y1, az: faceA, bx: along, by: y2, bz: faceB, sag: rng.range(0.8, 2), lanterns: rng.chance(0.35), tint: rng.pick(NEON_KEYS) },
+      );
+    }
+  }
+}
+
+function placeVents(layout: CityLayout, rng: Rng): void {
+  const lim = layout.extent / 2 - 8;
+  for (const line of layout.roadLines) {
+    for (let k = 0; k < 2; k++) {
+      // Along a road, away from intersections.
+      let t = rng.range(-lim, lim);
+      const nearCross = (v: number): boolean => layout.roadLines.some(o => Math.abs(o - v) < 12);
+      for (let guard = 0; guard < 10 && nearCross(t); guard++) t = rng.range(-lim, lim);
+      if (nearCross(t)) continue;
+      const lane = rng.chance(0.5) ? 3 : -3;
+      layout.vents.push(rng.chance(0.5) ? { x: line + lane, z: t } : { x: t, z: line + lane });
+    }
+  }
+}
+
+/** Point on a block's pedestrian loop at arc length `s`, plus the unit tangent. */
+export function loopPoint(b: Box, s: number): [number, number, number, number] {
+  const minX = b.minX + WALK_INSET;
+  const minZ = b.minZ + WALK_INSET;
+  const w = b.maxX - b.minX - WALK_INSET * 2;
+  const d = b.maxZ - b.minZ - WALK_INSET * 2;
+  const p = ((s % (2 * (w + d))) + 2 * (w + d)) % (2 * (w + d));
+  if (p < w) return [minX + p, minZ, 1, 0];
+  if (p < w + d) return [minX + w, minZ + (p - w), 0, 1];
+  if (p < 2 * w + d) return [minX + w - (p - w - d), minZ + d, -1, 0];
+  return [minX, minZ + d - (p - 2 * w - d), 0, -1];
+}
+
+/** Side length of the (square) pedestrian loop. */
+export const LOOP_SIDE = CITY.blockSize - WALK_INSET * 2;

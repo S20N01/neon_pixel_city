@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CameraView } from '../config';
 import type { CollisionWorld } from '../core/Collision';
 
 export interface Interactable {
@@ -18,6 +19,8 @@ export interface FrameContext {
   rain: number;
   player: THREE.Vector3;
   camera: THREE.Camera;
+  /** Height of the render target in pixels (for point-sprite sizing). */
+  viewHeight: number;
 }
 
 /** A self-contained playable space (the street, or one interior). */
@@ -31,5 +34,9 @@ export interface Level {
   /** Optional hard box the camera must stay inside (interiors). */
   readonly cameraBox?: THREE.Box3;
   readonly bloom: { strength: number; radius: number; threshold: number };
+  /** Camera lens and framing for this space. */
+  readonly view: CameraView;
+  /** Floor height at (x, z), e.g. raised sidewalks. */
+  groundAt(x: number, z: number): number;
   update(ctx: FrameContext): void;
 }

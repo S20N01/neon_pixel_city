@@ -1,3 +1,5 @@
+// Self-hosted pixel font (Latin subset only): no third-party request, works offline.
+import '@fontsource/press-start-2p/latin-400.css';
 import './style.css';
 import { Input } from './core/Input';
 import { Game } from './game/Game';
@@ -59,6 +61,7 @@ async function boot(): Promise<void> {
   });
 
   status.textContent = '';
+  game.attract();
   $('start').classList.add('ready');
   const go = (sound: boolean): void => {
     $('start').classList.add('gone');

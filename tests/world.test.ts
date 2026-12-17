@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../src/core/Collision';
 import { Rng } from '../src/core/rng';
-import { generateCity } from '../src/world/cityLayout';
+import { generateCity, groundHeight, SIDEWALK_HEIGHT } from '../src/world/cityLayout';
 import { LANDMARKS, PLAYER } from '../src/config';
 
 const worldFor = (layout = generateCity()): CollisionWorld => {
@@ -93,5 +93,33 @@ describe('generateCity', () => {
         expect(world.pointBlocked(t, line)).toBe(false);
       }
     }
+  });
+
+  it('puts steam vents on open road and banners above head height', () => {
+    expect(layout.vents.length).toBeGreaterThan(4);
+    for (const v of layout.vents) {
+      expect(world.pointBlocked(v.x, v.z)).toBe(false);
+      expect(layout.blocks.some(b => v.x > b.minX && v.x < b.maxX && v.z > b.minZ && v.z < b.maxZ)).toBe(false);
+    }
+    for (const b of layout.banners) expect(b.y - b.h / 2).toBeGreaterThan(2.5);
+  });
+});
+
+describe('groundHeight', () => {
+  const layout = generateCity();
+
+  it('is sidewalk height on every block and road level on every road', () => {
+    for (const b of layout.blocks) {
+      expect(groundHeight(layout, (b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2)).toBe(SIDEWALK_HEIGHT);
+      expect(groundHeight(layout, b.minX + 0.2, b.minZ + 0.2)).toBe(SIDEWALK_HEIGHT);
+    }
+    for (const line of layout.roadLines) {
+      expect(groundHeight(layout, line, 5)).toBe(0);
+      expect(groundHeight(layout, 5, line)).toBe(0);
+    }
+  });
+
+  it('puts every lane of traffic and every intersection on the road', () => {
+    for (const c of layout.intersections) expect(groundHeight(layout, c.x + 3, c.z - 3)).toBe(0);
   });
 });
