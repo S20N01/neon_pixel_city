@@ -19,34 +19,21 @@
       </div>
       <div id="compass" aria-hidden="true"></div>
       <div id="titlecard" role="status" aria-live="polite"></div>
-      <canvas id="minimap" width="168" height="168" aria-hidden="true"></canvas>
+      <canvas id="minimap" aria-hidden="true"></canvas>
       <div id="prompt" role="status"></div>
       <div id="toast" role="status" aria-live="polite"></div>
       <div id="buttons">
-        <button id="btn-rain" title="Toggle rain (R)">RAIN</button>
-        <button id="btn-sound" title="Toggle sound (M)">SOUND</button>
-        <button id="btn-pixel" title="Cycle pixel size (P)">PIXEL 2×</button>
-        <button id="btn-help" title="Controls (H)">?</button>
+        <button id="btn-rain" title="Toggle rain (R)" aria-pressed="true">RAIN</button>
+        <button id="btn-sound" title="Toggle sound (M)" aria-pressed="false">SOUND</button>
+        <button id="btn-pixel" title="Cycle pixel size (P)">PIXEL AUTO</button>
+        <button id="btn-options" title="Options (Esc)">OPTIONS</button>
+        <button id="btn-help" title="Controls (H)" aria-label="Controls">?</button>
       </div>
       <div id="touch-controls">
         <button id="btn-jump" aria-label="Jump">↑</button>
         <button id="btn-act" aria-label="Interact">E</button>
       </div>
       <div id="stick" aria-hidden="true"><div></div></div>
-      <div id="help">
-        <h2>CONTROLS</h2>
-        <dl>
-          <dt>WASD / ARROWS</dt><dd>WALK</dd>
-          <dt>SHIFT</dt><dd>RUN</dd>
-          <dt>SPACE</dt><dd>JUMP</dd>
-          <dt>DRAG / Q C</dt><dd>LOOK AROUND</dd>
-          <dt>WHEEL</dt><dd>ZOOM</dd>
-          <dt>E / ENTER</dt><dd>ENTER · INTERACT</dd>
-          <dt>R · M · P</dt><dd>RAIN · SOUND · PIXEL SIZE</dd>
-          <dt>V</dt><dd>COMPARE OLD / NEW LOOK</dd>
-        </dl>
-        <p>Follow the floating diamonds. Six places are open tonight.</p>
-      </div>
     </div>
 
     <div id="start">
@@ -56,6 +43,7 @@
       <div class="start-buttons">
         <button id="btn-start-sound">ENTER WITH SOUND</button>
         <button id="btn-start" class="ghost">ENTER QUIETLY</button>
+        <button id="btn-start-options" class="ghost">OPTIONS</button>
       </div>
       <p class="hint">WASD WALK · DRAG LOOK · E INTERACT</p>
     </div>

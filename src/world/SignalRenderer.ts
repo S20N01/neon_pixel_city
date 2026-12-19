@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { CITY } from '../config';
 import type { Axis, SignalNetwork } from '../sim/signals';
 import { coloredBox, merge } from '../render/geometry';
+import { dissolve } from '../render/materials';
 import { LANE_OFFSET } from '../sim/roadTraffic';
 import { SIGNAL_INSET } from './cityLayout';
 
@@ -52,10 +53,14 @@ export class SignalRenderer {
       coloredBox(0.06, 1.3, 0.5, 0.2, 4.45, -reach, 0x101220), // backplate
       coloredBox(0.3, 0.5, 0.3, 0, 2.55, 0, 0x181a2c), // pedestrian signal housing
     ]);
-    const masts = new THREE.InstancedMesh(mastGeo, new THREE.MeshLambertMaterial({ vertexColors: true }), intersections.length * 4);
+    const metalMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const bulbMat = new THREE.MeshBasicMaterial();
+    dissolve(metalMat);
+    dissolve(bulbMat);
+    const masts = new THREE.InstancedMesh(mastGeo, metalMat, intersections.length * 4);
     const bulbGeo = new THREE.BoxGeometry(0.06, 0.24, 0.24);
-    this.bulbs = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial(), intersections.length * 12);
-    this.walkLamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.32, 0.26), new THREE.MeshBasicMaterial(), intersections.length * 8);
+    this.bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, intersections.length * 12);
+    this.walkLamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.32, 0.26), bulbMat, intersections.length * 8);
 
     const o = new THREE.Object3D();
     let mi = 0;

@@ -6,7 +6,7 @@
  *  - tiny UI / interaction sound effects
  * Nothing is created until the player opts in (browser autoplay policy).
  */
-export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'honk';
+export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'splash' | 'honk';
 
 const CHORDS = [
   [57, 60, 64, 67], // Am7
@@ -155,7 +155,7 @@ export class AudioEngine {
 
   /** Sets the mixer levels (kept until the audio starts, then applied). */
   setVolumes(v: Volumes): void {
-    this.volumes = { ...v };
+    this.volumes = { music: v.music, effects: v.effects, ambience: v.ambience };
     this.applyVolumes();
   }
 
@@ -218,7 +218,12 @@ export class AudioEngine {
         this.noiseHit(t, 0.35, 900, 0.12, this.effects);
         break;
       case 'step':
-        this.noiseHit(t, 0.05, 500 + Math.random() * 200, 0.025, this.effects);
+        this.noiseHit(t, 0.05, 500 + Math.random() * 200, 0.03 * gain, this.effects);
+        break;
+      case 'splash':
+        // The same step, with water on top of it.
+        this.noiseHit(t, 0.05, 450 + Math.random() * 150, 0.026 * gain, this.effects);
+        this.noiseHit(t + 0.012, 0.12, 1700 + Math.random() * 900, 0.022 * gain, this.effects);
         break;
       case 'honk':
         // Two detuned horns, a short double beep.

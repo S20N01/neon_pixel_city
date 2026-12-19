@@ -9,6 +9,7 @@ import type { CollisionWorld } from '../core/Collision';
 import type { Input } from '../core/Input';
 import { CourierModel, setCourierExposure } from '../render/CourierModel';
 import { SpriteBatch } from '../render/SpriteBatch';
+import { MIRROR_LAYER } from '../render/wetGround';
 import { FRAME_H, FRAME_W, FRAMES, SPRITE_PX_PER_M, UMBRELLA_H, UMBRELLA_W, type SpriteAtlas } from '../render/sprites';
 
 /** Metres walked per animation frame (4 frames = one two-step cycle). */
@@ -48,6 +49,9 @@ export class Player {
   private style: CourierStyle = 'model';
   private readonly light = new THREE.PointLight(NEON.cyan, 2.4, 6, 2);
   private umbrellaOpen = 0;
+  /** Called when a foot comes down: where, and how hard (0..1). */
+  onFootfall: ((x: number, z: number, force: number) => void) | null = null;
+  private steps = 0;
   private moving = false;
   /** Lights of the current level that can reach the courier, and its smoothed exposure. */
   private lights: THREE.Light[] = [];
@@ -72,10 +76,11 @@ export class Player {
       height: UMBRELLA_H / SPRITE_PX_PER_M,
       frames: 1,
       directional: false,
-      glow: 1.8,
+      glow: 1,
       depthBias: -0.06,
     });
     this.root.add(this.sprite.group, this.umbrella.group, this.model.root, this.light);
+    for (const o of [this.sprite.mesh, this.umbrella.mesh, this.model.mesh, this.light]) o.layers.enable(MIRROR_LAYER);
     this.setStyle(this.style);
   }
 
@@ -160,6 +165,7 @@ export class Player {
     this.position.z += this.velocity.z * dt;
     this.position.y += this.velocity.y * dt;
     if (this.position.y <= 0) {
+      if (!this.grounded) this.onFootfall?.(this.position.x, this.position.z, 1);
       this.position.y = 0;
       this.velocity.y = 0;
       this.grounded = true;
@@ -175,6 +181,17 @@ export class Player {
     this.speed += (actual - this.speed) * (1 - Math.exp(-12 * dt));
     this.moving = actual > 0.4;
     if (this.grounded) this.stride += moved;
+  }
+
+  /** Reports steps in time with the visible gait: the model's own, or every other sprite frame. */
+  private checkFootfall(dt: number): void {
+    const model = this.style === 'model';
+    const steps = model ? this.model.steps : Math.floor(this.stride / (STRIDE_PER_FRAME * 2));
+    if (steps === this.steps) return;
+    this.steps = steps;
+    if (dt === 0 || !this.grounded || !this.moving) return;
+    const at = model ? this.model.foot : this.position;
+    this.onFootfall?.(at.x, at.z, Math.min(1, this.speed / PLAYER.sprintSpeed));
   }
 
   /** Pushes the current state into the sprite or model. Call once per frame, and after any external move. */
@@ -195,6 +212,7 @@ export class Player {
         umbrella: this.umbrellaOpen,
       });
     }
+    this.checkFootfall(dt);
     const frame = !this.grounded ? 0 : this.moving ? Math.floor(this.stride / STRIDE_PER_FRAME) % FRAMES : 1;
     this.sprite.set(0, p.x, this.ground, p.z, this.yaw, 0, frame, 1, p.y);
     this.sprite.commit(1);

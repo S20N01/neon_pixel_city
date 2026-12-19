@@ -137,31 +137,6 @@ export function glowTexture(): THREE.CanvasTexture {
   return (glow = finish(c));
 }
 
-let streak: THREE.CanvasTexture | null = null;
-/** Vertical streak, like a sign's reflection smeared across wet asphalt (one shared instance). */
-export function streakTexture(): THREE.CanvasTexture {
-  if (streak) return streak;
-  const W = 32;
-  const H = 128;
-  const [c, ctx] = canvas(W, H);
-  const img = ctx.createImageData(W, H);
-  for (let y = 0; y < H; y++) {
-    const fade = Math.pow(1 - y / H, 1.6);
-    for (let x = 0; x < W; x++) {
-      // Soft horizontal falloff with a gentle ripple, like light on wet asphalt.
-      const across = Math.pow(Math.sin((x / (W - 1)) * Math.PI), 6);
-      // Barely-there ripple: strong banding reads as wood grain, not water.
-      const ripple = 0.93 + 0.07 * Math.sin(y * 0.45 + Math.sin(x * 0.8) * 2);
-      const a = across * fade * ripple;
-      const i = (y * W + x) * 4;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-      img.data[i + 3] = Math.round(a * 255);
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return (streak = finish(c));
-}
-
 export function checkerTexture(a: number, b: number, cells = 8): THREE.CanvasTexture {
   const [c, ctx] = canvas(cells * 8, cells * 8);
   for (let y = 0; y < cells; y++)
@@ -266,7 +241,7 @@ export function neonEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   return tex;
 }
 
-/** Tileable roughness map: dark blotches = puddles (mirror-smooth), light = dry asphalt. */
+/** Tileable puddle map for the road: dark blotches are water, light is asphalt. */
 export function puddleTexture(): THREE.CanvasTexture {
   const size = 128;
   const [c, ctx] = canvas(size, size);

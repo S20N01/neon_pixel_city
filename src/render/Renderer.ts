@@ -148,7 +148,8 @@ const PixelGradeShader = {
     uLevels: { value: RENDER.colorLevels as number },
     uFade: { value: 0 },
     uTime: { value: 0 },
-    uAberration: { value: 0.0008 },
+    /** Just over one render pixel of colour fringe in the corners: more would smear the pixel art. */
+    uAberration: { value: 0.0002 },
     /** 0..1: film grain, colour fringing and vignette (Options → film grain). */
     uFilm: { value: 1 },
   },
@@ -189,6 +190,13 @@ const PixelGradeShader = {
     }`,
 };
 
+/**
+ * Share of each blur level in the glow, from a tight halo to half the screen.
+ * The widest ones barely count: they would lift the whole night to grey
+ * whenever a big sign is in view.
+ */
+const GLOW_FALLOFF = [1, 0.8, 0.4, 0.1, 0.02];
+
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
@@ -213,7 +221,8 @@ export class Renderer {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
     this.composer = new EffectComposer(this.gl, target);
     this.renderPass = new RenderPass(new THREE.Scene(), this.camera);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.55, 0.72);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0, 1);
+    this.bloom.compositeMaterial.uniforms.bloomFactors!.value = GLOW_FALLOFF;
     this.grade = new ShaderPass(PixelGradeShader);
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloom);

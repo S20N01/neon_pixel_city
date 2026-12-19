@@ -5,15 +5,16 @@
  */
 import * as THREE from 'three';
 import { DETAILED_BIT, FACADE, FACADE_HASH_GLSL, SALT } from '../world/facade';
+import { GLOW_MAX, type Picture } from './picture';
 
-const HASH = /* glsl */ `
+export const HASH = /* glsl */ `
 float h21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }`;
 
-const BAYER = /* glsl */ `
+export const BAYER = /* glsl */ `
 float bayer4(vec2 p) {
   ivec2 i = ivec2(mod(p, 4.0));
   int k = i.x + i.y * 4;
@@ -22,7 +23,7 @@ float bayer4(vec2 p) {
 }`;
 
 /** Dithered discard inside the camera→player capsule (needs vWorld, uCutA/B/R, bayer4). */
-const CUTAWAY_GLSL = /* glsl */ `
+export const CUTAWAY_GLSL = /* glsl */ `
   {
     vec3 ab = uCutB - uCutA;
     float t = clamp(dot(vWorld - uCutA, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
@@ -56,10 +57,46 @@ export const CUTAWAY = {
   uCutR: { value: 0 },
 };
 
+/**
+ * Gives a built-in material the same see-through window as the facades. For
+ * anything in the street tall enough to stand between the lens and the
+ * courier: signs, neon strips, lamp posts, cables.
+ */
+export function dissolve(material: THREE.Material): void {
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, CUTAWAY);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        {
+          vec4 at = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            at = instanceMatrix * at;
+          #endif
+          vWorld = (modelMatrix * at).xyz;
+        }`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec3 vWorld;
+        uniform vec3 uCutA;
+        uniform vec3 uCutB;
+        uniform float uCutR;
+        ${BAYER}`,
+      )
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${CUTAWAY_GLSL}`);
+  };
+  material.customProgramCacheKey = () => 'dissolve';
+}
+
 export const POOL_LIGHTS = 3;
 
-/** Uniforms read by CITY_LIGHT_GLSL (shared by towers and their 3D details). */
-const CITY_LIGHT_UNIFORMS = /* glsl */ `
+/** Uniforms read by CITY_LIGHT_GLSL (shared by towers, their 3D details, cars and the ground). */
+export const CITY_LIGHT_UNIFORMS = /* glsl */ `
   uniform vec3 uMoonDir;
   uniform vec3 uSky;
   uniform float uBands;
@@ -73,7 +110,7 @@ const CITY_LIGHT_UNIFORMS = /* glsl */ `
  * smooth falloffs snap to a few flat, dither-edged bands, the way pixel art
  * shades (`cell` is the texel used for the dither). Needs bayer4().
  */
-const CITY_LIGHT_GLSL = /* glsl */ `
+export const CITY_LIGHT_GLSL = /* glsl */ `
   vec3 cityLight(vec3 n, vec3 wp, vec3 tint, vec2 cell, float bands) {
     vec3 light = vec3(0.34, 0.3, 0.52) * 0.75 + uSky * 0.6 * clamp(wp.y / 50.0, 0.0, 1.0);
     light += vec3(0.6, 0.65, 1.0) * max(dot(n, uMoonDir), 0.0) * 0.55;
@@ -489,6 +526,214 @@ export function createDetailMaterial(tower: TowerUniforms, onFacade: boolean): T
   });
 }
 
+/** What the live texels of a picture do (see picture.ts). */
+export const LIVE_KIND = { still: 0, bars: 1, code: 2, games: 3, steam: 4 } as const;
+
+export function pictureTexture(p: Picture): THREE.DataTexture {
+  const t = new THREE.DataTexture(p.data, p.width, p.height, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * Material for hand-painted pictures on 3D shapes: venue fronts and cars.
+ * Lit like the towers (same lights, bands, fog and cutaway), plus each
+ * texel's own look: paint, plain, glow, or live (see picture.ts).
+ *
+ * `ticker`: TICKER texels scroll the message stored from `row` up (`y` is the panel's bottom row).
+ * `car`: instances drive. Needs `aAxle` per vertex (z and radius of its wheel,
+ * or zeros) and `aDrive` per car (metres driven, brakes 0..1); wheels turn,
+ * LIVE texels are brake lights, and the paint is wet.
+ */
+export function createPaintedMaterial(
+  tower: TowerUniforms,
+  picture: Picture,
+  { live = LIVE_KIND.still, tint = new THREE.Color(1, 0.6, 0.8), ticker, car = false }: { live?: number; tint?: THREE.Color; ticker?: { row: number; y: number }; car?: boolean } = {},
+): THREE.ShaderMaterial {
+  const uniforms: Record<string, THREE.IUniform> = {
+    ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    uMap: { value: pictureTexture(picture) },
+    uTexels: { value: new THREE.Vector2(picture.width, picture.height) },
+    uLive: { value: live },
+    uTint: { value: tint },
+    uTicker: { value: new THREE.Vector2(ticker?.row ?? 0, ticker?.y ?? 0) },
+    uTime: tower.uTime,
+    uWet: tower.uWet,
+    uMoonDir: tower.uMoonDir,
+    uSky: tower.uSky,
+    uLightPos: tower.uLightPos,
+    uLightColor: tower.uLightColor,
+    uLightRange: tower.uLightRange,
+  };
+  Object.assign(uniforms, CUTAWAY, LOOK);
+  return new THREE.ShaderMaterial({
+    uniforms,
+    defines: car ? { CAR: '' } : {},
+    fog: true,
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      varying vec3 vPaint;
+      varying vec2 vAt;
+      #ifdef CAR
+        attribute vec2 aAxle;
+        attribute vec2 aDrive;
+        varying float vBrake;
+      #endif
+      #include <common>
+      #include <fog_pars_vertex>
+      void main() {
+        vec3 p = position;
+        vec3 nrm = normal;
+        #ifdef CAR
+          vBrake = aDrive.y;
+          if (aAxle.y > 0.0) {
+            // Roll the wheel about its axle, as far as the car has driven.
+            float a = -aDrive.x / aAxle.y;
+            mat2 roll = mat2(cos(a), sin(a), -sin(a), cos(a));
+            p.yz = roll * (p.yz - aAxle.yx) + aAxle.yx;
+            nrm.yz = roll * nrm.yz;
+          }
+        #endif
+        vAt = uv;
+        vPaint = vec3(1.0);
+        #ifdef USE_INSTANCING_COLOR
+          vPaint = instanceColor;
+        #endif
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+          m = modelMatrix * instanceMatrix;
+        #endif
+        vec4 wp = m * vec4(p, 1.0);
+        vWorld = wp.xyz;
+        vNormalW = normalize(mat3(m) * nrm);
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec2 uTexels;
+      uniform int uLive;
+      uniform vec3 uTint;
+      uniform vec2 uTicker;
+      uniform float uTime;
+      uniform float uWet;
+      uniform vec3 uCutA;
+      uniform vec3 uCutB;
+      uniform float uCutR;
+      ${CITY_LIGHT_UNIFORMS}
+      varying vec3 vWorld;
+      varying vec3 vNormalW;
+      varying vec3 vPaint;
+      varying vec2 vAt;
+      #ifdef CAR
+        varying float vBrake;
+      #endif
+      #include <common>
+      #include <fog_pars_fragment>
+      ${HASH}
+      ${BAYER}
+      ${CITY_LIGHT_GLSL}
+
+      /** How strongly a live texel glows right now. */
+      float live(vec2 c) {
+        #ifdef CAR
+          return mix(0.8, 6.5, vBrake);
+        #endif
+        if (uLive == ${LIVE_KIND.bars}) {
+          // LED bars, jumping to the club's beat (124 bpm).
+          float bar = floor(c.x / 5.0);
+          float beat = uTime * 124.0 / 60.0;
+          float kick = exp(-3.5 * fract(beat));
+          float tune = h21(vec2(bar, floor(beat * 2.0)));
+          float level = 9.0 + 34.0 * clamp(0.12 + 0.5 * tune * (0.45 + 0.55 * kick) + 0.4 * kick * h21(vec2(bar, 7.0)), 0.0, 1.0);
+          return c.y < level ? 1.1 : 0.05;
+        }
+        if (uLive == ${LIVE_KIND.code}) {
+          // Lines of code scrolling up; every screen is 24 texels along.
+          float line = floor(c.y / 2.0) - floor(uTime * 3.0);
+          float screen = floor(c.x / 24.0);
+          float x = mod(c.x, 24.0);
+          float from = 4.0 + 2.0 * floor(h21(vec2(line, screen)) * 4.0);
+          float to = from + 4.0 + 12.0 * h21(vec2(line, screen + 3.0));
+          bool on = mod(c.y, 2.0) < 1.0 && x >= from && x < to && h21(vec2(c.x, line)) > 0.2;
+          return on ? 1.5 : 0.07;
+        }
+        if (uLive == ${LIVE_KIND.games}) {
+          // Attract screens: sprites dropping past on a dim field, a flash now and then.
+          float cabinet = floor(c.x / 16.0);
+          float pace = 3.0 + 4.0 * h21(vec2(cabinet, 5.0));
+          float on = step(0.68, h21(vec2(c.x, c.y + floor(uTime * pace))));
+          float flash = step(0.93, h21(vec2(cabinet, floor(uTime * 4.0))));
+          return mix(0.28, 1.7, max(on, flash * 0.6));
+        }
+        if (uLive == ${LIVE_KIND.steam}) {
+          float puff = h21(vec2(floor(c.x / 3.0), floor((c.y - uTime * 9.0) / 3.0)));
+          return 0.5 + 0.3 * step(0.5, puff);
+        }
+        return 0.5;
+      }
+
+      void main() {
+        ${CUTAWAY_GLSL}
+        vec3 n = normalize(vNormalW);
+        vec2 at = vAt * uTexels;
+        vec2 cell = floor(at);
+        // Texels smaller than a screen pixel: moving patterns fade to their average.
+        float far = clamp(max(fwidth(at.x), fwidth(at.y)) * 0.9 - 0.35, 0.0, 1.0);
+        vec4 t = texture2D(uMap, vAt);
+        float look = (t.a * 255.0 - 128.0) / 125.0;
+        float glow = max(look, 0.0) * ${GLOW_MAX.toFixed(1)};
+        // Lit interiors sit behind glass: the street's light hardly reaches them.
+        float exposed = max(1.0 - glow * 2.0, 0.0);
+        int code = int(texelFetch(uMap, ivec2(cell), 0).a * 255.0 + 0.5);
+        if (code >= 254) exposed = 0.08; // LEDs and screens are black when off
+        if (code == 255) {
+          glow = live(cell);
+          #ifndef CAR
+            glow = mix(glow, 0.45, far);
+          #endif
+        } else if (code == 254) {
+          ivec2 from = ivec2(int(mod(cell.x + floor(uTime * 16.0), uTexels.x)), int(uTicker.x + cell.y - uTicker.y));
+          glow = mix(texelFetch(uMap, from, 0).a > 0.6 ? 1.6 : 0.04, 0.5, far);
+        }
+        vec3 albedo = t.rgb * mix(vec3(1.0), vPaint, clamp(-look, 0.0, 1.0));
+        #ifdef CAR
+          // Clean bands: a dithered edge would cover a whole flat door in checks.
+          vec2 dither = vec2(1.0, 0.0);
+        #else
+          vec2 dither = cell;
+        #endif
+        vec3 light = cityLight(n, vWorld, uTint, dither, uBands * (1.0 - far));
+        light *= 0.55 + 0.45 * smoothstep(0.0, 1.0, vWorld.y);
+        vec3 col = albedo * (light * exposed + glow);
+        #ifdef CAR
+          // Wet paint: the sky at a glancing angle, and a hard highlight from each neon light.
+          vec3 v = normalize(cameraPosition - vWorld);
+          vec3 sheen = uSky * 0.7 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
+          for (int i = 0; i < ${POOL_LIGHTS}; i++) {
+            vec3 L = uLightPos[i] - vWorld;
+            float d = length(L);
+            float s = pow(max(dot(n, normalize(L / max(d, 1e-3) + v)), 0.0), 20.0);
+            s *= pow(clamp(1.0 - d / uLightRange[i], 0.0, 1.0), 2.0);
+            sheen += uLightColor[i] * mix(s, floor(s * 3.0 + 0.5) / 3.0, uBands * (1.0 - far)) * 0.5;
+          }
+          col += sheen * exposed;
+        #endif
+        col += uSky * uWet * 0.12 * (1.0 - smoothstep(0.0, 5.0, vWorld.y));
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
 /** Sky dome: gradient, stars, a hazy moon and a slow cloud deck lit by the city below. */
 export function createSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -562,28 +807,29 @@ export function createSkyMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Rising steam puffs as round points; all animation on the GPU. */
-export function createSteamMaterial(): THREE.ShaderMaterial {
+/** Rising steam puffs as round points; all animation on the GPU. `rise` is how high they get, in metres, and `size` scales the puffs. */
+export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uScale: { value: 300 }, uColor: { value: new THREE.Color(0.7, 0.62, 0.85) } },
+    uniforms: { uTime: { value: 0 }, uScale: { value: 300 }, uRise: { value: new THREE.Vector2(rise, size) }, uColor: { value: new THREE.Color(0.7, 0.62, 0.85) } },
     vertexShader: /* glsl */ `
       attribute float aPhase;
       uniform float uTime;
       uniform float uScale;
+      uniform vec2 uRise;
       varying float vLife;
       varying float vNear;
       void main() {
         float life = fract(uTime * 0.22 + aPhase);
         vLife = life;
         vec3 p = position;
-        p.y += life * 4.5;
-        p.x += sin(aPhase * 40.0 + uTime) * 0.4 * life + life * 0.8;
-        p.z += cos(aPhase * 31.0 + uTime * 0.7) * 0.4 * life;
+        p.y += life * uRise.x;
+        p.x += (sin(aPhase * 40.0 + uTime) * 0.4 + 0.8) * life * uRise.y;
+        p.z += cos(aPhase * 31.0 + uTime * 0.7) * 0.4 * life * uRise.y;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         // Capped size and a near fade so a puff never fills the screen.
-        gl_PointSize = min(uScale * (0.6 + life * 1.6) / -mv.z, 72.0);
+        gl_PointSize = min(uScale * uRise.y * (0.6 + life * 1.6) / -mv.z, 72.0);
         vNear = smoothstep(1.5, 6.0, -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -596,49 +842,6 @@ export function createSteamMaterial(): THREE.ShaderMaterial {
         if (r > 0.5) discard;
         float a = (1.0 - r * 2.0) * sin(vLife * 3.14159) * 0.22 * vNear;
         gl_FragColor = vec4(uColor, a);
-      }`,
-  });
-}
-
-/** GPU rain: every streak animates in the vertex shader around the camera. */
-export function createRainMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uCenter: { value: new THREE.Vector3() },
-      uBox: { value: new THREE.Vector3(70, 36, 70) },
-      uSpeed: { value: 26 },
-      uLen: { value: 0.9 },
-      uColor: { value: new THREE.Color(0.55, 0.75, 1.0) },
-      uOpacity: { value: 0.35 },
-    },
-    vertexShader: /* glsl */ `
-      attribute vec3 aOffset;
-      attribute float aEnd;
-      uniform float uTime;
-      uniform vec3 uCenter;
-      uniform vec3 uBox;
-      uniform float uSpeed;
-      uniform float uLen;
-      varying float vEnd;
-      void main() {
-        vec3 p = aOffset;
-        p.y -= uTime * uSpeed * (0.8 + 0.4 * fract(aOffset.x * 13.1));
-        p.x += uTime * 2.0;
-        p = mod(p - uCenter + uBox * 0.5, uBox) + uCenter - uBox * 0.5;
-        p.y += aEnd * uLen;
-        p.x -= aEnd * uLen * 0.08;
-        vEnd = aEnd;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      varying float vEnd;
-      void main() {
-        gl_FragColor = vec4(uColor, uOpacity * (0.4 + 0.6 * vEnd));
       }`,
   });
 }

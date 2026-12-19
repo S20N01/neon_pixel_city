@@ -57,6 +57,8 @@ export interface CameraView {
   readonly lookHeight: number;
   /** Pull the camera in front of walls instead of seeing through them (diorama views don't). */
   readonly collide: boolean;
+  /** Radius in metres of the see-through window around the line from the camera to the courier. */
+  readonly cutaway: number;
   /** Depth of field: sharp zone around the focus plane, in metres. */
   readonly focusRange: number;
   /** Tilt-shift band strength toward the top/bottom of the frame. */
@@ -65,12 +67,12 @@ export interface CameraView {
 
 export const CAMERA = {
   /** Telephoto diorama: long lens, high angle, buildings dissolve when in the way. */
-  street: { fov: 30, near: 4, clipAhead: 9, distance: 14, minDistance: 9, maxDistance: 28, pitch: 0.6, minPitch: 0.3, maxPitch: 1.1, lookHeight: 1.1, collide: false, focusRange: 4.5, tilt: 0.38 },
+  street: { fov: 30, near: 4, clipAhead: 9, distance: 14, minDistance: 9, maxDistance: 28, pitch: 0.6, minPitch: 0.3, maxPitch: 1.1, lookHeight: 1.1, collide: false, cutaway: 2.6, focusRange: 4.5, tilt: 0.38 },
   /**
    * Dollhouse: the room shell faces inward, so from outside the camera sees
    * straight through the near wall and ceiling into the set.
    */
-  interior: { fov: 34, near: 0.5, clipAhead: 3.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.7, minPitch: 0.45, maxPitch: 1.1, lookHeight: 1, collide: false, focusRange: 3, tilt: 0.3 },
+  interior: { fov: 34, near: 0.5, clipAhead: 4.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.56, minPitch: 0.35, maxPitch: 1.1, lookHeight: 1.2, collide: false, cutaway: 1.3, focusRange: 4, tilt: 0.2 },
 } as const satisfies Record<string, CameraView>;
 
 export const RENDER = {
@@ -84,9 +86,9 @@ export const RENDER = {
   /** Row target of the previous HD-2D look (kept for the look comparison). */
   hd2dTargetHeight: 540,
   pixelScales: [1, 2, 3, 4] as const,
-  /** Hard render cap. Smooth, even pacing beats a jittery 90+. */
+  /** Default render cap (Options can lower it). Smooth, even pacing beats a jittery 90+. */
   maxFps: 60,
-  /** Floor: below this the adaptive scaler makes pixels chunkier. */
+  /** Floor at the default cap: below it the adaptive scaler makes pixels chunkier. Lower caps scale it down. */
   minFps: 45,
   /** Posterize levels per channel (with ordered dither): subtle, just enough to kill banding. */
   colorLevels: 64,

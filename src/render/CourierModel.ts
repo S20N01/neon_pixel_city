@@ -235,6 +235,10 @@ export class CourierModel {
   private readonly umbrella: THREE.Bone;
   private readonly canopy: THREE.Bone;
 
+  /** Footfalls so far, and where the latest foot came down. */
+  steps = 0;
+  readonly foot = new THREE.Vector3();
+
   private yaw = 0;
   private yawVel = 0;
   private phase = 0;
@@ -416,7 +420,9 @@ export class CourierModel {
     const run = this.run;
     const move = this.move;
     const stepLen = lerp(1.0, 1.7, run);
+    const before = Math.floor(this.phase / Math.PI + 0.5);
     if (s.grounded) this.phase += ((s.speed * dt) / stepLen) * Math.PI;
+    const footfall = Math.floor(this.phase / Math.PI + 0.5);
     const sn = Math.sin(this.phase);
     const cs = Math.cos(this.phase);
 
@@ -457,6 +463,11 @@ export class CourierModel {
       leg.knee.rotation.x = knee;
       leg.ankle.rotation.x = -(thigh + knee) * 0.8 - 0.45 * Math.max(0, -swing) * move;
     });
+    if (footfall !== before) {
+      // A foot lands when its leg is furthest forward: left on odd counts, right on even ones.
+      this.steps++;
+      this.legs[footfall % 2 === 1 ? 0 : 1].ankle.getWorldPosition(this.foot);
+    }
 
     // Arms swing against the legs; the right one holds the umbrella when it's up.
     this.arms.forEach((arm, i) => {

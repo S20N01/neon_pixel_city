@@ -26,6 +26,13 @@ export const UMBRELLA_COLORS = [NEON.cyan, NEON.magenta, NEON.yellow, NEON.purpl
 
 type Hair = 'short' | 'long' | 'bun' | 'spiky' | 'hood' | 'cap';
 
+/**
+ * What the four frames show. `walk` is a stride. The others are for people
+ * indoors: in `stand` and `sit`, frames 0 and 1 breathe and 2 and 3 have the
+ * hands busy (a till, a keyboard, a bowl of noodles); `dance` is one bar.
+ */
+export type Pose = 'walk' | 'stand' | 'sit' | 'dance';
+
 export interface Look {
   skin: number;
   hair: number;
@@ -39,6 +46,12 @@ export interface Look {
   visor: boolean;
   backpack: boolean;
   mask: boolean;
+  pose?: Pose;
+  /** A cat instead of a person, in the colours of `top` (fur), `hair` (stripes) and `shoes` (paws and bib). */
+  cat?: 'walk' | 'sit' | 'sleep';
+  apron?: number;
+  headband?: number;
+  headphones?: number;
 }
 
 /** Variant 0 is the player courier; the rest are townsfolk. */
@@ -108,17 +121,164 @@ function shade(hex: number, k: number): number {
   return (c(r) << 16) | (c(g) << 8) | c(b);
 }
 
+/** Arms of everyone who isn't walking. `top` is the row of the crown, `hip` where the legs start. */
+function poseArms(f: Frame, look: Look, pose: Pose, dir: number, frame: number, top: number): void {
+  const sleeve = shade(look.top, -0.1);
+  const y = top + 12;
+  const busy = frame >= 2;
+  if (pose === 'dance') {
+    // One arm up, swap, with both hands at the shoulders in between.
+    if (dir === 2) {
+      const up = frame % 2 === 0;
+      f.rect(frame === 2 ? 9 : 12, up ? top + 4 : y, 3, up ? 9 : 5, sleeve, P.arm);
+      f.rect(frame === 2 ? 9 : up ? 12 : 15, up ? top + 2 : y + 3, 3, 2, look.skin, P.hand);
+      return;
+    }
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 4 : 18;
+      const up = (frame === 0 && side < 0) || (frame === 2 && side > 0);
+      if (up) {
+        f.rect(x, top + 4, 2, 10, sleeve, P.arm);
+        f.rect(x, top + 2, 2, 2, look.skin, P.hand);
+      } else {
+        f.rect(x, y, 2, 6, sleeve, P.arm);
+        f.rect(side < 0 ? x - 1 : x + 1, y + 1, 2, 4, sleeve, P.arm);
+        f.rect(side < 0 ? x - 1 : x + 1, y - 1, 2, 2, look.skin, P.hand);
+      }
+    }
+    return;
+  }
+  if (!busy && pose === 'stand') {
+    // Hanging down, like the passing frames of a walk.
+    if (dir === 2) {
+      f.rect(11, y, 3, 10, sleeve, P.arm);
+      f.rect(11, y + 10, 3, 2, look.skin, P.hand);
+      return;
+    }
+    for (const x of [4, 18]) {
+      f.rect(x, y, 2, 10, sleeve, P.arm);
+      f.rect(x, y + 10, 2, 2, look.skin, P.hand);
+    }
+    return;
+  }
+  // Hands in front: on the table, or (frame 3, and 2 when sitting) one of them raised.
+  const raised = busy && (pose === 'sit' || frame === 3);
+  if (dir === 2) {
+    f.rect(11, y, 3, 6, sleeve, P.arm);
+    f.rect(13, raised ? y : y + 4, 4, 2, sleeve, P.arm);
+    f.rect(17, raised ? y - 2 : y + 4, 2, 2, look.skin, P.hand);
+  } else if (dir === 0) {
+    for (const x of [4, 18]) f.rect(x, y, 2, 7, sleeve, P.arm);
+    f.rect(6, y + 6, 4, 2, sleeve, P.arm);
+    f.rect(10, y + 6, 1, 2, look.skin, P.hand);
+    f.rect(14, raised ? y + 1 : y + 6, 4, 2, sleeve, P.arm);
+    f.rect(13, raised ? y - 1 : y + 6, 2, 2, look.skin, P.hand);
+  } else {
+    f.rect(4, y, 2, 7, sleeve, P.arm);
+    f.rect(18, raised ? y - 1 : y, 2, raised ? 6 : 7, sleeve, P.arm);
+  }
+}
+
+/** Legs of someone on a chair, hips at row `hip`. From behind, the seat hides them. */
+function sitLegs(f: Frame, look: Look, dir: number, hip: number): void {
+  if (dir === 1) {
+    f.rect(6, hip - 1, 12, 3, look.pants, P.leg);
+  } else if (dir === 0) {
+    for (const x of [6, 13]) {
+      f.rect(x, hip - 1, 5, 3, shade(look.pants, 0.1), P.leg);
+      f.rect(x + 1, hip + 2, 3, 6, look.pants, P.legBack);
+      f.rect(x, hip + 8, 4, 2, look.shoes, P.shoe);
+    }
+  } else {
+    f.rect(9, hip - 2, 10, 3, look.pants, P.leg);
+    f.rect(16, hip + 1, 3, 7, look.pants, P.leg);
+    f.rect(16, hip + 8, 4, 2, look.shoes, P.shoe);
+  }
+}
+
+/** A cat, about 60 cm from nose to tail, at the bottom of the frame. */
+function paintCat(f: Frame, look: Look, dir: number, frame: number): void {
+  const fur = look.top;
+  const stripe = look.hair;
+  const white = look.shoes;
+  const floor = 38;
+  const head = (x: number, y: number, face: boolean, awake = true): void => {
+    f.rect(x, y, 7, 5, fur, P.head);
+    for (const ear of [x, x + 5]) {
+      f.rect(ear, y - 2, 2, 2, fur, P.head);
+      f.px(ear === x ? ear + 1 : ear, y - 1, 0xff9ab0, P.face);
+    }
+    f.rect(x + 2, y, 1, 2, stripe, P.hair);
+    f.rect(x + 4, y, 1, 2, stripe, P.hair);
+    if (!face) return;
+    for (const eye of [x + 1, x + 5]) f.px(eye, y + 2, awake ? 0xa8f070 : stripe, P.face, awake);
+    f.rect(x + 2, y + 3, 3, 2, white, P.head);
+    f.px(x + 3, y + 3, 0xff8a9a, P.face);
+  };
+  if (look.cat === 'sleep') {
+    // Curled up, breathing.
+    const puff = frame % 4 < 2 ? 0 : 1;
+    f.rect(6, floor - 4 - puff, 13, 5 + puff, fur, P.torso);
+    f.rect(8, floor - 5 - puff, 9, 1, fur, P.torso);
+    for (const x of [9, 12, 15]) f.rect(x, floor - 5 - puff, 1, 3, stripe, P.hair);
+    if (dir !== 1) head(6, floor - 5, true, false);
+    f.rect(12, floor - 1, 8, 2, stripe, P.armBack);
+    return;
+  }
+  if (look.cat === 'sit') {
+    const swish = [0, 1, 2, 1][frame]!;
+    f.rect(17, floor - 1 - swish, 2, 2, stripe, P.armBack);
+    f.rect(15, floor, 3, 1, fur, P.armBack);
+    f.rect(8, floor - 8, 8, 9, fur, P.torso);
+    f.rect(7, floor - 3, 10, 4, fur, P.torso);
+    if (dir === 1) for (const y of [floor - 7, floor - 5, floor - 3]) f.rect(10, y, 4, 1, stripe, P.hair);
+    else f.rect(10, floor - 7, 4, 5, white, P.torso), f.rect(9, floor, 2, 1, white, P.shoe), f.rect(13, floor, 2, 1, white, P.shoe);
+    head(dir === 2 ? 10 : 8, floor - 14, dir !== 1);
+    return;
+  }
+  const step = [1, 0, -1, 0][frame]!;
+  if (dir === 2) {
+    f.rect(6, floor - 8, 12, 5, fur, P.torso);
+    for (const x of [8, 11, 14]) f.rect(x, floor - 8, 1, 3, stripe, P.hair);
+    f.rect(7, floor - 4, 10, 1, white, P.torso);
+    for (const [x, s] of [[7, step], [9, -step], [14, -step], [16, step]] as const) {
+      f.rect(x + s, floor - 3, 2, 3, fur, s > 0 ? P.leg : P.legBack);
+      f.rect(x + s, floor, 2, 1, white, P.shoe);
+    }
+    f.rect(4, floor - 9 + (frame % 2), 2, 2, fur, P.armBack);
+    f.rect(3, floor - 13 + (frame % 2), 2, 4, stripe, P.armBack);
+    head(15, floor - 13, true);
+  } else {
+    f.rect(8, floor - 8, 8, 6, fur, P.torso);
+    for (const [x, s] of [[8, step], [14, -step]] as const) {
+      f.rect(x, floor - 2, 2, 2 + Math.min(s, 0), fur, P.leg);
+      f.rect(x, floor + Math.min(s, 0), 2, 1, white, P.shoe);
+    }
+    if (dir === 1) {
+      for (const x of [10, 13]) f.rect(x, floor - 8, 1, 4, stripe, P.hair);
+      head(8, floor - 13, false);
+      f.rect(11 + step, floor - 12, 2, 6, stripe, P.armBack);
+    } else head(8, floor - 12, true);
+  }
+}
+
 /** Paints one frame of a look facing `dir` (0 front, 1 back, 2 right) at walk `frame`. */
 function paint(look: Look, dir: number, frame: number): Frame {
   const f = new Frame();
+  if (look.cat) {
+    paintCat(f, look, dir, frame);
+    return f;
+  }
+  const pose = look.pose ?? 'walk';
   const moving = frame % 2 === 0; // frames 0 and 2 are the stride poses
-  const bob = moving ? 0 : -1; // passing poses lift the body one pixel
-  const swing = frame === 0 ? 1 : frame === 2 ? -1 : 0;
+  const bob = moving ? 0 : pose === 'dance' ? 1 : -1; // passing poses lift the body one pixel, dancers dip
+  const swing = pose === 'stand' || pose === 'sit' ? 0 : frame === 0 ? 1 : frame === 2 ? -1 : 0;
   const top = 3 + 1 + bob; // top of head
   const hip = 28;
 
   // ── Legs & shoes ────────────────────────────────────
-  if (dir === 2) {
+  if (pose === 'sit') sitLegs(f, look, dir, hip);
+  else if (dir === 2) {
     // Side view: legs scissor forward and back.
     for (const [sgn, part, col] of [[-swing, P.legBack, shade(look.pants, -0.25)], [swing, P.leg, look.pants]] as const) {
       for (let y = hip; y <= 36; y++) {
@@ -160,8 +320,14 @@ function paint(look: Look, dir: number, frame: number): Frame {
     if (look.backpack) f.rect(tx - 2, top + 13, 3, 9, 0x23264a, P.pack);
   }
 
+  if (look.apron !== undefined) {
+    if (dir === 1) f.rect(tx, top + 19, tw, 1, look.apron, P.torso);
+    else f.rect(dir === 0 ? 8 : 12, top + 14, dir === 0 ? 8 : 4, coatEnd + 3 - top - 14, look.apron, P.torso);
+  }
+
   // ── Arms ────────────────────────────────────────────
-  if (dir === 2) {
+  if (pose !== 'walk') poseArms(f, look, pose, dir, frame, top);
+  else if (dir === 2) {
     const ax = 11 + swing;
     for (let y = top + 12; y < top + 22; y++) {
       const off = Math.round((swing * 2 * (y - top - 12)) / 10);
@@ -236,7 +402,37 @@ function paint(look: Look, dir: number, frame: number): Frame {
       if (dir === 1) f.rect(hx - 1, top, hw + 2, 8, hair, hp);
       if (dir === 2) f.rect(hx - 1, top, 5, 7, hair, hp);
   }
+  if (look.style !== 'hood') {
+    combHair(f, top);
+    if (look.style !== 'spiky' && look.style !== 'cap') {
+      f.clear(hx - 1, top);
+      f.clear(hx + hw, top);
+    }
+  }
+  if (look.headband !== undefined) f.rect(hx - 1, top + 3, hw + 2, 1, look.headband, P.trim);
+  if (look.headphones !== undefined) {
+    f.rect(hx, top - 1, hw, 1, 0x23264a, P.pack);
+    for (const x of dir === 2 ? [11] : [hx - 2, hx + hw]) {
+      f.rect(x, top + 3, dir === 2 ? 4 : 2, 4, 0x23264a, P.pack);
+      f.rect(dir === 2 ? x + 1 : x, top + 4, 2, 2, look.headphones, P.trim, true);
+    }
+  }
   return f;
+}
+
+/** Strands and a band of shine over the hair, so a head seen from behind is more than a slab of colour. */
+function combHair(f: Frame, top: number): void {
+  for (let y = 0; y < FRAME_H; y++) {
+    for (let x = 0; x < FRAME_W; x++) {
+      const c = f.at(x, y);
+      if (c?.part !== P.hair) continue;
+      const row = y - top;
+      if (row === 2 && x > 7 && x < 14) c.color = shade(c.color, 0.22);
+      else if (row === 3 && x > 8 && x < 12) c.color = shade(c.color, 0.12);
+      else if (row > 4 && (x * 5 + (row >> 2) * 3) % 7 < 2) c.color = shade(c.color, -0.2);
+      else if (row > 9) c.color = shade(c.color, -0.1);
+    }
+  }
 }
 
 /** Bevel + selective outline, then write into the colour and emissive images. */

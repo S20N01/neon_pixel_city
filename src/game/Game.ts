@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { CAMERA, LANDMARKS, NEON, PLAYER, RENDER, TIME, type LandmarkId } from '../config';
 import { FrameLimiter } from '../core/FrameLimiter';
 import type { Input } from '../core/Input';
-import { cycle, PIXEL_SIZES, type ArtStyle, type PixelSize, type Settings, type SettingsStore } from '../core/settings';
+import { cycle, PIXEL_SIZES, type ArtStyle, type Settings, type SettingsStore } from '../core/settings';
 import { AudioEngine } from '../audio/AudioEngine';
 import type { InteriorLevel } from '../interiors/InteriorLevel';
 import { CUTAWAY, LOOK } from '../render/materials';
@@ -25,9 +25,6 @@ const VISITED_KEY = 'neon-pixel-city:visited';
 
 type Mode = 'attract' | 'play';
 type InteriorModule = typeof import('../interiors/InteriorLevel');
-
-/** Cutaway capsule radius around the camera→courier line (metres). */
-const CUTAWAY_RADIUS = 2.6;
 
 export class Game {
   readonly renderer: Renderer;
@@ -54,13 +51,11 @@ export class Game {
   private onFaded: (() => void) | null = null;
   /** The player fixed the pixel size (Options); otherwise the game adapts it to the frame rate. */
   private manualScale = false;
-  private menuOpen = false;
   /** Each level's own bloom, before the player's glow setting scales it. */
   private levelBloom = 0.85;
   /** Called on Esc / O (the Options menu lives in the UI layer). */
   onMenu: (() => void) | null = null;
-  private readonly perf = { frames: 0, time: 0, slow: 0, fast: 0 };
-  private lastStride = 0;
+  private readonly perf = { frames: 0, time: 0, slow: 0, fast: 0, fps: 0 };
   private focus: Interactable | null = null;
   private readonly ctx: FrameContext;
 
@@ -81,10 +76,13 @@ export class Game {
       const p = this.player.position;
       this.audio.sfx('honk', 1 - Math.hypot(x - p.x, z - p.z) / 40);
     };
-    this.hud.buildMap(this.city.layout);
-    this.hud.buildCompass(this.city.landmarkDoors.values());
+    this.player.onFootfall = (x, z, force) => {
+      const splashed = this.level.footfall?.(x, z, force) ?? false;
+      this.audio.sfx(splashed ? 'splash' : 'step', 0.5 + 0.5 * force);
+    };
+    this.hud.buildNavigation(this.city.layout, [...this.city.landmarkDoors.values()]);
     this.visited = loadVisited();
-    this.hud.setVisited(this.visited.size, LANDMARKS.length);
+    this.hud.setVisited(this.visited, LANDMARKS.length);
     this.level = this.city;
     this.ctx = { dt: 0, time: 0, night: 0, rain: 1, player: this.player.position, camera: this.renderer.camera, viewHeight: this.renderer.height };
     this.switchTo(this.city, this.city.spawn.x, this.city.spawn.z, this.city.spawn.yaw);
@@ -101,8 +99,7 @@ export class Game {
     this.renderer.gl.setAnimationLoop(now => this.frame(now));
   }
 
-  start(withSound: boolean): void {
-    if (withSound && !this.audio.enabled) this.audio.toggle();
+  start(): void {
     this.transition(() => {
       this.mode = 'play';
       document.body.classList.remove('attract');
@@ -121,24 +118,30 @@ export class Game {
     this.hud.toast(style === 'pixel3d' ? 'ART STYLE · PIXELATED 3D' : 'ART STYLE · HD-2D SPRITES');
   }
 
-  toggleRain(): boolean {
+  toggleRain(): void {
     this.settings.set({ rain: !this.settings.get().rain });
-    return this.settings.get().rain;
   }
 
   toggleSound(): boolean {
     return this.audio.toggle();
   }
 
+  get soundOn(): boolean {
+    return this.audio.enabled;
+  }
+
   /** P: auto → 1× → 2× → 3× → 4× → auto. */
-  cyclePixelScale(): PixelSize {
+  cyclePixelScale(): void {
     this.settings.set({ pixel: cycle(PIXEL_SIZES, this.settings.get().pixel) });
-    return this.settings.get().pixel;
+  }
+
+  /** Last measured frame rate, and the pixel scale it was measured at. */
+  get stats(): { fps: number; scale: number } {
+    return { fps: this.perf.fps, scale: this.renderer.scale };
   }
 
   /** The Options menu is open: the courier stands still, the city keeps going behind it. */
   setMenuOpen(open: boolean): void {
-    this.menuOpen = open;
     this.input.release();
     this.input.enabled = !open && this.mode === 'play';
   }
@@ -159,6 +162,7 @@ export class Game {
     // Ink outlines belong to the 3D look; the HD-2D sprites have their own.
     this.renderer.setOutlines(pixel3d && s.outlines ? 1 : 0);
     if (changed('glow')) this.applyBloom();
+    this.city.mirror.enabled = s.reflections;
     this.renderer.setLensBlur(s.lens);
     this.renderer.setFilm(s.film);
     this.audio.setVolumes(s);
@@ -210,6 +214,7 @@ export class Game {
     this.updateHud(night);
     this.adaptQuality(raw);
 
+    this.level.prepass?.(this.renderer.gl, this.renderer.camera);
     this.renderer.render(this.level.scene, dt);
     this.input.endFrame();
   }
@@ -245,11 +250,11 @@ export class Game {
     const b = CUTAWAY.uCutB.value;
     if (this.mode === 'attract') {
       b.copy(this.attractTarget);
-      CUTAWAY.uCutR.value = CUTAWAY_RADIUS * 1.6;
+      CUTAWAY.uCutR.value = view.cutaway * 1.6;
     } else {
       const p = this.player.position;
       b.set(p.x, p.y + this.player.ground + 1, p.z);
-      CUTAWAY.uCutR.value = view.collide ? 0 : CUTAWAY_RADIUS;
+      CUTAWAY.uCutR.value = view.collide ? 0 : view.cutaway;
     }
     CUTAWAY.uCutA.value.copy(cam.position);
     this.renderer.setLens(cam.position.distanceTo(b), this.mode === 'attract' ? 7 : view.focusRange, view.tilt);
@@ -293,26 +298,20 @@ export class Game {
       club = Math.max(0, 1 - Math.hypot(door.x - p.x, door.z - p.z) / 45);
     }
     this.audio.update(this.level === this.city ? this.rainAmount : this.rainAmount * 0.25, club, muffled);
-    // Footsteps every ~1.3 m of stride.
-    if (this.player.stride - this.lastStride > 1.3) {
-      this.lastStride = this.player.stride;
-      if (this.player.grounded) this.audio.sfx('step');
-    }
   }
 
   private updateHud(night: number): void {
     this.hud.setClock(20 + night * NIGHT_HOURS);
     if (this.level === this.city && this.mode === 'play') {
       const p = this.player.position;
-      this.hud.drawMap(p.x, p.z, this.player.yaw, this.rig.yaw, this.city.landmarkDoors.values(), this.time);
-      this.hud.updateCompass(p.x, p.z, this.rig.yaw);
+      this.hud.updateNavigation(p.x, p.z, this.player.yaw, this.rig.yaw, this.time);
     }
   }
 
   /**
-   * Keeps the game between RENDER.minFps and the RENDER.maxFps cap: two slow
-   * sample windows in a row make pixels chunkier; a long run of windows that
-   * sit right at the cap lets detail come back (never finer than the default).
+   * Keeps the game between RENDER.minFps (scaled to the FPS limit in use) and
+   * the cap: two slow sample windows in a row make pixels chunkier; a long run
+   * of windows right at the cap lets detail come back (never finer than the default).
    * A hitch (tab hidden, GC pause) voids the window.
    */
   private adaptQuality(rawDt: number): void {
@@ -323,15 +322,17 @@ export class Game {
     this.perf.frames++;
     this.perf.time += rawDt;
     if (this.perf.time < 2) return;
-    const fps = this.perf.frames / this.perf.time;
+    const fps = (this.perf.fps = this.perf.frames / this.perf.time);
     this.perf.frames = this.perf.time = 0;
     this.hud.setFps(fps, this.renderer.scale);
     if (this.manualScale) return;
 
     const scales = RENDER.pixelScales;
     const scale = this.renderer.scale;
-    this.perf.slow = fps < RENDER.minFps ? this.perf.slow + 1 : 0;
-    this.perf.fast = fps > this.limiter.maxFps * 0.97 ? this.perf.fast + 1 : 0;
+    const cap = this.limiter.maxFps;
+    // The floor follows the player's FPS limit, or a 30 FPS cap would always count as slow.
+    this.perf.slow = fps < RENDER.minFps * (cap / RENDER.maxFps) ? this.perf.slow + 1 : 0;
+    this.perf.fast = fps > cap * 0.97 ? this.perf.fast + 1 : 0;
     if (this.perf.slow >= 2 && scale < scales[scales.length - 1]!) {
       this.setScale(scale + 1);
       this.hud.toast(`PERFORMANCE MODE · PIXELS ${scale + 1}×`);
@@ -370,7 +371,7 @@ export class Game {
               toast: t => this.hud.toast(t),
               sfx: k => this.audio.sfx(k),
               skipTime: h => (this.nightOffset += h / NIGHT_HOURS),
-            });
+            }, this.city.mirror);
             this.renderer.gl.compile(interior.scene, this.renderer.camera);
             this.interiors.set(id, interior);
           }
@@ -391,7 +392,7 @@ export class Game {
     if (first) {
       this.visited.add(id);
       saveVisited(this.visited);
-      this.hud.setVisited(this.visited.size, LANDMARKS.length);
+      this.hud.setVisited(this.visited, LANDMARKS.length);
     }
     const badge = first
       ? this.visited.size === LANDMARKS.length
@@ -427,7 +428,6 @@ export class Game {
     const b = this.renderer.bloom;
     this.levelBloom = level.bloom.strength;
     this.applyBloom();
-    b.radius = level.bloom.radius;
     b.threshold = level.bloom.threshold;
     this.hud.setLocation(level === this.city ? 'STREET LEVEL' : level.name);
     this.hud.showMap(level === this.city);

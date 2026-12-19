@@ -2,8 +2,10 @@
 import '@fontsource/press-start-2p/latin-400.css';
 import './style.css';
 import { Input } from './core/Input';
+import { SettingsStore, type Settings } from './core/settings';
 import { Game } from './game/Game';
 import { Hud } from './ui/Hud';
+import { OptionsMenu } from './ui/OptionsMenu';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -29,24 +31,46 @@ async function boot(): Promise<void> {
   const canvas = $<HTMLCanvasElement>('view');
   const input = new Input(canvas, $('stick'));
   const hud = new Hud();
-  const game = new Game(canvas, input, hud);
+  const settings = new SettingsStore();
+  const game = new Game(canvas, input, hud, settings);
   if (import.meta.env.DEV) Object.assign(window, { __game: game });
 
-  const bindToggle = (id: string, fn: () => boolean | number, label?: (v: boolean | number) => string): void => {
-    const el = $<HTMLButtonElement>(id);
+  const setPressed = (id: string, on: boolean): void => {
+    $(id).classList.toggle('active', on);
+    $(id).setAttribute('aria-pressed', String(on));
+  };
+  const toggleSound = (): void => {
+    setPressed('btn-sound', game.toggleSound());
+    menu.refresh();
+  };
+  const menu = new OptionsMenu(settings, {
+    sound: { isOn: () => game.soundOn, toggle: toggleSound },
+    stats: () => game.stats,
+    onToggle: open => {
+      document.body.classList.toggle('menu-open', open);
+      game.setMenuOpen(open);
+    },
+  });
+  game.onMenu = () => menu.open();
+
+  const showSettings = (s: Readonly<Settings>): void => setPressed('btn-rain', s.rain);
+  settings.subscribe(showSettings);
+  showSettings(settings.get());
+
+  // HUD buttons. The keyboard shortcuts click them too (see Game.handleActions).
+  const onClick = (id: string, fn: () => void): void => {
+    const el = $(id);
     el.addEventListener('click', () => {
-      const v = fn();
-      el.classList.toggle('active', v === true);
-      if (label) el.textContent = label(v);
+      fn();
       el.blur();
     });
   };
-  bindToggle('btn-rain', () => game.toggleRain());
-  bindToggle('btn-sound', () => game.toggleSound());
-  bindToggle('btn-pixel', () => game.cyclePixelScale(), v => `PIXEL ${v}×`);
-  bindToggle('btn-help', () => $('help').classList.toggle('visible'));
-  $('btn-rain').classList.add('active');
-  $('btn-pixel').textContent = `PIXEL ${game.renderer.scale}×`;
+  onClick('btn-rain', () => game.toggleRain());
+  onClick('btn-sound', toggleSound);
+  onClick('btn-pixel', () => game.cyclePixelScale());
+  onClick('btn-options', () => menu.open());
+  onClick('btn-help', () => menu.open('controls'));
+  onClick('btn-start-options', () => menu.open());
 
   // Touch buttons map onto the same actions as keys.
   const touch = window.matchMedia('(pointer: coarse)').matches;
@@ -65,8 +89,9 @@ async function boot(): Promise<void> {
   $('start').classList.add('ready');
   const go = (sound: boolean): void => {
     $('start').classList.add('gone');
-    if (sound) $('btn-sound').classList.add('active');
-    game.start(sound);
+    // Sound may already be on from the Options menu; the button picked here decides.
+    if (sound !== game.soundOn) toggleSound();
+    game.start();
   };
   $('btn-start').addEventListener('click', () => go(false), { once: true });
   $('btn-start-sound').addEventListener('click', () => go(true), { once: true });

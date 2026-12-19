@@ -126,6 +126,8 @@ function buildLampCones(layout: CityLayout, scene: THREE.Scene): { update(time: 
       varying float vH;
       varying float vFacing;
       varying float vFade;
+      varying float vDepth;
+      flat varying float vNear;
       void main() {
         vH = position.y / ${H.toFixed(1)};
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
@@ -133,6 +135,8 @@ function buildLampCones(layout: CityLayout, scene: THREE.Scene): { update(time: 
         vFacing = abs(nv.z);
         // Additive light must fade out with distance rather than turn fog-coloured.
         vFade = clamp(1.0 - (-mvPosition.z - 45.0) / 70.0, 0.0, 1.0);
+        vDepth = -mvPosition.z;
+        vNear = projectionMatrix[3][2] / (projectionMatrix[2][2] - 1.0);
         gl_Position = projectionMatrix * mvPosition;
       }`,
     fragmentShader: /* glsl */ `
@@ -141,8 +145,12 @@ function buildLampCones(layout: CityLayout, scene: THREE.Scene): { update(time: 
       varying float vH;
       varying float vFacing;
       varying float vFade;
+      varying float vDepth;
+      flat varying float vNear;
       void main() {
         float a = uStrength * pow(clamp(vH, 0.0, 1.0), 1.4) * pow(vFacing, 2.0) * vFade;
+        // The diorama camera clips what is close to it: fade out first, or the beam ends in a hard slice.
+        a *= smoothstep(0.5, 4.5, vDepth - vNear);
         gl_FragColor = vec4(uColor * a, 1.0);
       }`,
   });

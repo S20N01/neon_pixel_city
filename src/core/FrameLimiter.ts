@@ -7,19 +7,22 @@
  * the average still lands on the target instead of drifting to 72 or 48 FPS.
  */
 export class FrameLimiter {
+  private cap: number;
   private interval: number;
   private next = 0;
 
   constructor(maxFps: number, private readonly toleranceMs = 1.5) {
+    this.cap = maxFps;
     this.interval = 1000 / maxFps;
   }
 
   get maxFps(): number {
-    return 1000 / this.interval;
+    return this.cap;
   }
 
   /** Changes the cap; takes effect from the next frame slot. */
   setMaxFps(maxFps: number): void {
+    this.cap = maxFps;
     this.interval = 1000 / maxFps;
   }
 

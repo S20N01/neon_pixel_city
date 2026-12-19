@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
+import type { TowerUniforms } from '../render/materials';
 import { SpriteBatch } from '../render/SpriteBatch';
 import { FRAME_H, FRAME_W, FRAMES, LOOKS, SPRITE_PX_PER_M, UMBRELLA_COLORS, UMBRELLA_H, UMBRELLA_W, type SpriteAtlas } from '../render/sprites';
 import { crowdDensity, PedestrianSim } from '../sim/pedestrians';
@@ -37,7 +38,7 @@ export class StreetLife {
   /** Per-walker umbrella colour row, or -1 for people who brave the rain. */
   private readonly umbrellaRow: Int8Array;
 
-  constructor(private readonly layout: CityLayout, characters: SpriteAtlas, umbrellas: SpriteAtlas) {
+  constructor(private readonly layout: CityLayout, tower: TowerUniforms, characters: SpriteAtlas, umbrellas: SpriteAtlas) {
     this.signals = new SignalNetwork(layout.intersections);
     this.traffic = new RoadTraffic(layout.roadLines, layout.extent, this.signals);
     // Row 0 of the atlas is the courier; townsfolk use the others.
@@ -66,7 +67,7 @@ export class StreetLife {
       glow: 1.4,
       depthBias: -0.06,
     });
-    this.cars = new CarRenderer(this.traffic);
+    this.cars = new CarRenderer(this.traffic, tower);
     this.lights = new SignalRenderer(this.signals, layout.intersections);
     this.group.add(this.people.group, this.umbrellas.group, this.cars.group, this.lights.group);
   }

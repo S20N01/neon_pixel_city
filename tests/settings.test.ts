@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { cycle, DEFAULT_SETTINGS, PIXEL_SIZES, sanitize, SETTINGS_KEY, SettingsStore, type KeyValueStorage, type Settings } from '../src/core/settings';
+import {
+  cycle,
+  DEFAULT_SETTINGS,
+  lampCount,
+  lampsAt,
+  PIXEL_SIZES,
+  RANGES,
+  sanitize,
+  SETTINGS_KEY,
+  SettingsStore,
+  valueAt,
+  type KeyValueStorage,
+  type RangeKey,
+  type Settings,
+} from '../src/core/settings';
 
 class MemoryStorage implements KeyValueStorage {
   readonly data = new Map<string, string>();
@@ -53,9 +67,9 @@ describe('SettingsStore', () => {
 
   it('ignores invalid values in a patch and keeps the current ones', () => {
     const store = new SettingsStore(new MemoryStorage());
-    store.set({ music: 0.25 });
+    store.set({ music: 0.3 });
     store.set({ music: 3, fpsCap: 50 as Settings['fpsCap'] });
-    expect(store.get().music).toBe(0.25);
+    expect(store.get().music).toBe(0.3);
     expect(store.get().fpsCap).toBe(60);
   });
 
@@ -90,6 +104,33 @@ describe('SettingsStore', () => {
     expect(store.get()).toEqual(DEFAULT_SETTINGS);
     store.set({ fps: false });
     expect(store.get().fps).toBe(false);
+  });
+});
+
+describe('lamp meters', () => {
+  const keys = Object.keys(RANGES) as RangeKey[];
+
+  it('maps every lamp to a valid value and back', () => {
+    for (const key of keys) {
+      const first = RANGES[key].min > 0 ? 1 : 0;
+      for (let lit = first; lit <= lampCount(key); lit++) {
+        const v = valueAt(key, lit);
+        expect(lampsAt(key, v)).toBe(lit);
+        // The store must accept exactly what a meter sends.
+        expect(sanitize({ [key]: v })[key]).toBe(v);
+      }
+    }
+  });
+
+  it('covers the whole range and clamps beyond it', () => {
+    for (const key of keys) {
+      expect(valueAt(key, -5)).toBe(RANGES[key].min);
+      expect(valueAt(key, 999)).toBe(RANGES[key].max);
+      expect(valueAt(key, lampCount(key))).toBe(RANGES[key].max);
+    }
+    expect(lampCount('glow')).toBe(15);
+    expect(lampCount('lookSpeed')).toBe(8);
+    expect(lampsAt('lookSpeed', RANGES.lookSpeed.min)).toBe(1);
   });
 });
 

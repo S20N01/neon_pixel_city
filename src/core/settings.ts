@@ -20,6 +20,8 @@ export interface Settings {
   outlines: boolean;
   /** Neon bloom, as a multiple of each level's own strength. */
   glow: number;
+  /** The city mirrored in the wet street. */
+  reflections: boolean;
   /** Diorama depth of field and tilt-shift. */
   lens: boolean;
   /** Film grain, colour fringing and vignette. */
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   pixel: 'auto',
   outlines: true,
   glow: 1,
+  reflections: true,
   lens: true,
   film: true,
   rain: true,
@@ -60,12 +63,36 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 /** Range and step of every numeric setting. */
 export const RANGES = {
   glow: { min: 0, max: 1.5, step: 0.1 },
-  music: { min: 0, max: 1, step: 0.05 },
-  effects: { min: 0, max: 1, step: 0.05 },
-  ambience: { min: 0, max: 1, step: 0.05 },
-  lookSpeed: { min: 0.25, max: 2, step: 0.05 },
+  music: { min: 0, max: 1, step: 0.1 },
+  effects: { min: 0, max: 1, step: 0.1 },
+  ambience: { min: 0, max: 1, step: 0.1 },
+  lookSpeed: { min: 0.25, max: 2, step: 0.25 },
 } as const;
 export type RangeKey = keyof typeof RANGES;
+
+/**
+ * Numeric settings are shown as a row of lamps, one per step. Settings that
+ * start at zero can go fully dark; the others always keep one lamp lit.
+ */
+const dark = (key: RangeKey): number => (RANGES[key].min > 0 ? 1 : 0);
+
+export function lampCount(key: RangeKey): number {
+  const { min, max, step } = RANGES[key];
+  return Math.round((max - min) / step) + dark(key);
+}
+
+/** How many lamps are lit at `value`. */
+export function lampsAt(key: RangeKey, value: number): number {
+  const { min, step } = RANGES[key];
+  return Math.round((value - min) / step) + dark(key);
+}
+
+/** The value at which `lamps` lamps are lit (clamped to the range). */
+export function valueAt(key: RangeKey, lamps: number): number {
+  const { min, max, step } = RANGES[key];
+  const v = min + (lamps - dark(key)) * step;
+  return Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000;
+}
 
 export const SETTINGS_KEY = 'neon-pixel-city:settings';
 
@@ -80,6 +107,7 @@ const VALID: { [K in keyof Settings]: Validator<Settings[K]> } = {
   pixel: oneOf(PIXEL_SIZES),
   outlines: isBool,
   glow: inRange('glow'),
+  reflections: isBool,
   lens: isBool,
   film: isBool,
   rain: isBool,

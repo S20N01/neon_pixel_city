@@ -33,10 +33,14 @@ export interface Level {
   readonly spawn: { x: number; z: number; yaw: number };
   /** Optional hard box the camera must stay inside (interiors). */
   readonly cameraBox?: THREE.Box3;
-  readonly bloom: { strength: number; radius: number; threshold: number };
+  readonly bloom: { strength: number; threshold: number };
   /** Camera lens and framing for this space. */
   readonly view: CameraView;
   /** Floor height at (x, z), e.g. raised sidewalks. */
   groundAt(x: number, z: number): number;
+  /** The courier's foot came down at (x, z); `force` 0..1. Returns whether it splashed. */
+  footfall?(x: number, z: number, force: number): boolean;
   update(ctx: FrameContext): void;
+  /** Draws what the frame itself needs first, such as reflections. Called once everything has moved. */
+  prepass?(gl: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void;
 }

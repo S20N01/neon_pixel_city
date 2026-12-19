@@ -24,6 +24,21 @@ describe('FrameLimiter', () => {
     expect(simulate(50, 60)).toBeCloseTo(50, 0);
   });
 
+  it('changes the cap on the fly', () => {
+    const l = new FrameLimiter(60);
+    const run = (from: number, seconds: number): number => {
+      let rendered = 0;
+      for (let i = 0; i < seconds * 144; i++) if (l.shouldRender(from + (i * 1000) / 144)) rendered++;
+      return rendered / seconds;
+    };
+    expect(run(0, 5)).toBeCloseTo(60, 0);
+    l.setMaxFps(30);
+    expect(l.maxFps).toBe(30);
+    expect(run(5000, 5)).toBeCloseTo(30, 0);
+    l.setMaxFps(45);
+    expect(run(10_000, 5)).toBeCloseTo(45, 0);
+  });
+
   it('resyncs after a long stall instead of bursting frames', () => {
     const l = new FrameLimiter(60);
     l.shouldRender(0);
