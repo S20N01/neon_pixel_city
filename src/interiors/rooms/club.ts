@@ -2,17 +2,20 @@
 import * as THREE from 'three';
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, corners, neon, paint, scuff } from '../../render/brushes';
 import { darker, lighter, mixHex, Picture, TICKER } from '../../render/picture';
 import { pictureTexture } from '../../render/materials';
 import { LOOKS, type Look } from '../../render/sprites';
 import { INK, MOTH } from '../../render/stamps';
 import { MIRROR_LAYER } from '../../render/wetGround';
-import { bevel, corners, neon, paint, scuff } from '../roomArt';
 import type { Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 import { BEAT, createBeamMaterial } from '../roomMaterials';
 
-const PANEL = 0x22264a;
+const PANEL = 0x3a4078;
+
+/** The mirror ball, high enough to leave the view of the DJ free. */
+const BALL = new THREE.Vector3(0, 3.95, -1.6);
 
 const DJ: Look = { skin: 0xc98b66, hair: 0xf4f0ff, style: 'spiky', top: 0x1a1430, longCoat: false, pants: 0x15121c, shoes: 0xe8e6f0, trim: 0x42e8e0, visor: true, backpack: false, mask: false, pose: 'stand', headphones: 0xf04fa8 };
 const BARTENDER: Look = { skin: 0x7a4a34, hair: 0x15121c, style: 'bun', top: 0xe4dccc, longCoat: false, pants: 0x15121c, shoes: 0x15121c, trim: 0x2a2440, visor: false, backpack: false, mask: false, pose: 'stand', apron: 0x2a2440 };
@@ -21,13 +24,13 @@ export const club: Room = {
   shape: { w: 18, d: 12, h: 4.6, gloss: 0.8 },
   build(k, h) {
     const rng = new Rng(124);
-    k.ambient(0x3a3672, 0x1c1a3c, 0.8);
+    k.ambient(0x4a4690, 0x2c2a5c, 0.95);
     const washes = [k.light(NEON.magenta, 2.2, -3.2, 3.9, 0.6, 8.5), k.light(NEON.cyan, 2.2, 3.2, 3.9, 0.6, 8.5)];
     const wall = k.light(0x8fe8ff, 1.6, 0, 2.6, -3.9, 7);
     k.light(0xffa860, 1.9, -7.2, 2.5, -0.6, 4.8); // the bar
     k.light(NEON.purple, 1.7, 7.2, 1.9, 0.6, 4.8); // the sofas
     k.light(NEON.cyan, 0.7, 0, 2, 6.2, 5);
-    k.uniforms.uBall.value.set(0, 3.5, 0, 0.75);
+    k.uniforms.uBall.value.set(BALL.x, BALL.y, BALL.z, 4.5);
 
     floorAndWalls(k, rng);
     stage(k, rng);
@@ -66,9 +69,9 @@ export const club: Room = {
 
 function floorAndWalls(k: RoomKit, rng: Rng): void {
   const f = k.floor;
-  f.rect(0, 0, f.width, f.height, 0x1a1c34);
-  for (let x = 0; x < f.width; x += 32) f.rect(x, 0, 1, f.height, 0x0f1022);
-  for (let y = 0; y < f.height; y += 32) f.rect(0, y, f.width, 1, 0x0f1022);
+  f.rect(0, 0, f.width, f.height, 0x2e325a);
+  for (let x = 0; x < f.width; x += 32) f.rect(x, 0, 1, f.height, 0x1a1c36), f.rect(x + 1, 0, 1, f.height, 0x3c4170);
+  for (let y = 0; y < f.height; y += 32) f.rect(0, y, f.width, 1, 0x1a1c36), f.rect(0, y + 1, f.width, 1, 0x3c4170);
   scuff(f, rng, 260, 0.2);
   // Eight by six metres of lamps, with a lit edge. One tile is one metre, so it starts on a whole one.
   f.rect(78, 46, 132, 100, 0xffffff, 0.9);
@@ -78,8 +81,10 @@ function floorAndWalls(k: RoomKit, rng: Rng): void {
   k.walls.forEach((wall, side) => {
     wall.rect(0, 0, wall.width, wall.height, PANEL);
     for (let x = 0; x < wall.width; x += 24) {
-      wall.rect(x, 0, 1, wall.height, 0x10122a);
-      wall.rect(x + 1, 0, 1, wall.height, 0x343a6a);
+      wall.rect(x, 0, 1, wall.height, 0x1c2046);
+      wall.rect(x + 1, 0, 1, wall.height, 0x525a9c);
+      // Quilted panels: they keep the neighbours asleep.
+      for (let y = 10; y < wall.height; y += 12) wall.rect(x + 2, y, 22, 1, 0x2c3162), wall.rect(x + 2, y + 1, 22, 1, 0x484f8e);
     }
     wall.rect(0, 0, wall.width, 4, 0x0c0d1b);
     wall.rect(0, 4, wall.width, 1, side % 2 ? NEON.magenta : NEON.cyan, 1);
@@ -306,11 +311,11 @@ function effects(k: RoomKit): Beam[] {
   const mirrors = new Picture(20, 10);
   const rng = new Rng(9);
   for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) mirrors.px(x, y, mixHex(0x2a3050, 0xffffff, rng.next() ** 2));
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), new THREE.MeshBasicMaterial({ map: pictureTexture(mirrors), color: new THREE.Color(1.5, 1.6, 1.9) }));
-  ball.position.set(0, 3.5, 0);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), new THREE.MeshBasicMaterial({ map: pictureTexture(mirrors), color: new THREE.Color(1.5, 1.6, 1.9) }));
+  ball.position.copy(BALL);
   ball.layers.enable(MIRROR_LAYER);
   k.scene.add(ball);
-  k.box(0.02, 0.8, 0.02, 0, 3.9, 0, 0x7a7e9a);
+  k.box(0.02, 0.5, 0.02, BALL.x, BALL.y + 0.3, BALL.z, 0x7a7e9a);
   k.every(t => (ball.rotation.y = t * 0.8));
   return beams;
 }

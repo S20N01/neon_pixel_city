@@ -31,6 +31,8 @@ export interface SpriteBatchOptions {
   depthBias?: number;
   /** Self-illumination so sprites stay readable against the night set (0..1). */
   lift?: number;
+  /** False for things that are lights themselves: the scene's lights leave them alone. */
+  lit?: boolean;
   /** Blob shadow radius in metres; 0 = none. */
   shadow?: number;
 }
@@ -109,6 +111,7 @@ export class SpriteBatch {
       uLean: { value: options.lean ?? 0.45 },
       uDepthBias: { value: options.depthBias ?? 0 },
       uLift: { value: options.lift ?? 0.22 },
+      uLit: { value: options.lit === false ? 0 : 1 },
     };
     this.material = new THREE.MeshLambertMaterial({
       map: atlas.map,
@@ -123,9 +126,9 @@ export class SpriteBatch {
         .replace('#include <uv_vertex>', `${VERTEX_SPRITE}\n#include <uv_vertex>\nvMapUv = spriteUv;\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv = spriteUv;\n#endif`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = spriteNormal;')
         .replace('#include <begin_vertex>', 'vec3 transformed = spritePos;');
-      shader.fragmentShader = ('uniform float uLift;\n' + shader.fragmentShader).replace(
+      shader.fragmentShader = ('uniform float uLift;\nuniform float uLit;\n' + shader.fragmentShader).replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uLift;',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uLift;\ndiffuseColor.rgb *= uLit;',
       );
     };
     this.material.customProgramCacheKey = () => 'sprite-batch';

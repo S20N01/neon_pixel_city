@@ -5,7 +5,7 @@
  *
  * Placement is rule-based so the city reads as plausible:
  *  - signs and blade banners only hang on facades that face a street
- *  - hydrants sit near corners, bins beside lamps, shelters mid-block
+ *  - hydrants sit near corners, bins beside lamps, shelters between two lamps
  *  - cables span a street between two facades that actually face each other
  *  - nothing blocks a door, a crosswalk landing or the pedestrian path
  */
@@ -118,6 +118,7 @@ export interface CityLayout {
   intersections: { x: number; z: number }[];
   /** Road centre lines (city interior), used for traffic and markings. */
   roadLines: number[];
+  /** Centre of the open square, and the radius of the pond's water. */
   plaza: { x: number; z: number; radius: number };
   spawn: { x: number; z: number; yaw: number };
   bounds: Box;
@@ -131,6 +132,8 @@ export const WALK_INSET = CITY.sidewalk * 0.62;
 export const SIGNAL_INSET = 0.7;
 /** Sidewalks (every block, including the plaza) are raised kerb-high above the road. */
 export const SIDEWALK_HEIGHT = 0.16;
+/** Height of the water in the plaza's pond. */
+export const WATER_LEVEL = 1;
 
 /** Floor height at (x, z): sidewalk level on any block, road level elsewhere. */
 export function groundHeight(layout: Pick<CityLayout, 'origin' | 'pitch'>, x: number, z: number): number {
@@ -243,8 +246,12 @@ function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
   const cx = (block.minX + block.maxX) / 2;
   const cz = (block.minZ + block.maxZ) / 2;
   layout.plaza = { x: cx, z: cz, radius: 3.2 };
-  layout.colliders.push({ minX: cx - 3.2, minZ: cz - 3.2, maxX: cx + 3.2, maxZ: cz + 3.2, maxY: 1.2 });
-  layout.spawn = { x: cx, z: cz + 10, yaw: 0 };
+  // The pond is round: three boxes come close enough.
+  for (const a of [1, 2, 3]) {
+    const [rx, rz] = [Math.cos((a * Math.PI) / 8) * 3.7, Math.sin((a * Math.PI) / 8) * 3.7];
+    layout.colliders.push({ minX: cx - rx, minZ: cz - rz, maxX: cx + rx, maxZ: cz + rz, maxY: 1.2 });
+  }
+  layout.spawn = { x: cx, z: cz + 7, yaw: 0 };
   // Vending machines on the four plaza corners, facing inward.
   const inset = 6;
   for (const [x, z] of [
@@ -255,7 +262,7 @@ function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
   ] as const) {
     addVending(layout, x, z, yawFor({ x: Math.sign(cx - x), z: 0 }), rng.pick(NEON_KEYS));
   }
-  // Benches on a ring, all facing the hologram.
+  // Benches on a ring, all facing the pond.
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
     const x = cx + Math.cos(a) * 9;
@@ -307,9 +314,19 @@ function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rn
   return { ...inner, minX: inner.minX + band };
 }
 
+/** Collider for part of a thing that faces along an axis: x0..x1 and z0..z1 in its own frame, where the road is at −z. */
+function solid(layout: CityLayout, at: { x: number; z: number; rotY: number }, x0: number, x1: number, z0: number, z1: number, maxY: number): void {
+  const c = Math.round(Math.cos(at.rotY));
+  const s = Math.round(Math.sin(at.rotY));
+  const xs = [x0 * c + z0 * s, x1 * c + z1 * s];
+  const zs = [z0 * c - x0 * s, z1 * c - x1 * s];
+  layout.colliders.push({ minX: at.x + Math.min(...xs), minZ: at.z + Math.min(...zs), maxX: at.x + Math.max(...xs), maxZ: at.z + Math.max(...zs), maxY });
+}
+
 function addVending(layout: CityLayout, x: number, z: number, rotY: number, tint: NeonKey): void {
-  layout.vending.push({ x, z, rotY, tint });
-  layout.colliders.push({ minX: x - 0.6, minZ: z - 0.6, maxX: x + 0.6, maxZ: z + 0.6, maxY: 2 });
+  const v = { x, z, rotY, tint };
+  layout.vending.push(v);
+  solid(layout, v, -1.2, 1.2, -0.37, 0.37, 2);
 }
 
 /** A facade "faces the road" when it sits on the block's outer building line. */
@@ -349,19 +366,20 @@ function subdivide(layout: CityLayout, area: Box, inner: Box, rng: Rng, heightBi
   }
 }
 
+const LAMP_SPACING = 12;
+
 function placeLamps(layout: CityLayout, block: Box): void {
-  const spacing = 12;
   const inset = 0.8;
   const lamps: CityLayout['lamps'] = [];
   const add = (x: number, z: number, n: { x: number; z: number }): void => {
     if (layout.landmarks.some(l => Math.hypot(l.door.x - x, l.door.z - z) < 4.5)) return;
     lamps.push({ x, z, rotY: yawFor(n) });
   };
-  for (let t = block.minX + 6; t < block.maxX - 2; t += spacing) {
+  for (let t = block.minX + LAMP_SPACING / 2; t < block.maxX - 2; t += LAMP_SPACING) {
     add(t, block.minZ + inset, { x: 0, z: -1 });
     add(t, block.maxZ - inset, { x: 0, z: 1 });
   }
-  for (let t = block.minZ + 6; t < block.maxZ - 2; t += spacing) {
+  for (let t = block.minZ + LAMP_SPACING / 2; t < block.maxZ - 2; t += LAMP_SPACING) {
     add(block.minX + inset, t, { x: -1, z: 0 });
     add(block.maxX - inset, t, { x: 1, z: 0 });
   }
@@ -387,27 +405,31 @@ function placeSignalPoles(layout: CityLayout): void {
 
 function addProp(layout: CityLayout, p: Prop): void {
   layout.props.push(p);
+  if (p.kind === 'shelter') {
+    // Only the seat with the glass behind it, and the advertisement: the rest is for standing in.
+    solid(layout, p, -1.8, 1.8, 0.12, 0.54, 2.5);
+    solid(layout, p, -1.86, -1.7, -0.5, 0.54, 2.5);
+    return;
+  }
   const r = PROP_RADIUS[p.kind];
-  // Shelters are long along their facing axis; everything else is roughly round.
-  const alongX = Math.abs(Math.sin(p.rotY)) < 0.5;
-  const rx = p.kind === 'shelter' ? (alongX ? 2.1 : 0.6) : r;
-  const rz = p.kind === 'shelter' ? (alongX ? 0.6 : 2.1) : r;
-  layout.colliders.push({ minX: p.x - rx, minZ: p.z - rz, maxX: p.x + rx, maxZ: p.z + rz, maxY: p.kind === 'shelter' ? 2.6 : 1 });
+  layout.colliders.push({ minX: p.x - r, minZ: p.z - r, maxX: p.x + r, maxZ: p.z + r, maxY: 1 });
 }
 
-const PROP_RADIUS: Record<Prop['kind'], number> = { hydrant: 0.25, bin: 0.35, shelter: 2.1, bench: 0.6 };
+const PROP_RADIUS: Record<Exclude<Prop['kind'], 'shelter'>, number> = { hydrant: 0.25, bin: 0.35, bench: 0.6 };
+/** Lamps claim this much pavement around them. */
+const LAMP_ROOM = 1;
 
 /**
  * Hydrants near a corner of every block, bins beside some lamps, and a few
- * bus shelters mid-block on sides without a venue entrance. Every candidate
- * is rejected if it would crowd a door, a lamp, a crosswalk landing or
- * another prop.
+ * bus shelters halfway between two lamps on sides without a venue entrance.
+ * Every candidate is rejected if it would crowd a door, a lamp, a crosswalk
+ * landing or another prop.
  */
 function placeStreetProps(layout: CityLayout, rng: Rng): void {
   const taken: { x: number; z: number; r: number }[] = [
-    ...layout.lamps.map(l => ({ x: l.x, z: l.z, r: 1 })),
+    ...layout.lamps.map(l => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
     ...layout.landmarks.map(l => ({ x: l.door.x, z: l.door.z, r: 5 })),
-    ...layout.vending.map(v => ({ x: v.x, z: v.z, r: 1.2 })),
+    ...layout.vending.map(v => ({ x: v.x, z: v.z, r: 1.6 })),
   ];
   const free = (x: number, z: number, r: number): boolean => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const claim = (p: Prop, r: number): void => {
@@ -435,23 +457,24 @@ function placeStreetProps(layout: CityLayout, rng: Rng): void {
         break;
       }
     }
-    // Bus shelter mid-block on one side that isn't a venue frontage (40% of blocks).
+    // Bus shelter on one side that isn't a venue frontage (40% of blocks).
     if (rng.chance(0.4)) {
       const lm = b.landmark ? layout.landmarks.find(l => l.def.id === b.landmark) : undefined;
       const side = rng.int(0, 3);
-      const p = sidePoint(b, side, size / 2 + rng.range(-4, 4), 0.85);
+      const way = rng.chance(0.5) ? 1 : -1;
+      const p = sidePoint(b, side, size / 2 + way * (LAMP_SPACING / 2), 0.85);
       const facesVenue = lm && lm.front.x === p.n.x && lm.front.z === p.n.z;
-      if (!facesVenue && free(p.x, p.z, 2.6)) claim({ kind: 'shelter', x: p.x, z: p.z, rotY: yawFor(p.n) }, 2.6);
+      if (!facesVenue && free(p.x, p.z, 2.2)) claim({ kind: 'shelter', x: p.x, z: p.z, rotY: yawFor(p.n) }, 2.2);
     }
   }
-  // Bins next to roughly a third of the lamps.
+  // Bins next to roughly a quarter of the lamps.
   for (const l of layout.lamps) {
-    if (!rng.chance(0.35)) continue;
+    if (!rng.chance(0.26)) continue;
     // Offset along the kerb (perpendicular to the lamp's facing).
     const ax = Math.cos(l.rotY);
     const az = -Math.sin(l.rotY);
-    const x = l.x + ax * 1.1;
-    const z = l.z + az * 1.1;
+    const x = l.x + ax * (LAMP_ROOM + 0.45);
+    const z = l.z + az * (LAMP_ROOM + 0.45);
     if (free(x, z, 0.4)) claim({ kind: 'bin', x, z, rotY: l.rotY }, 0.4);
   }
 }

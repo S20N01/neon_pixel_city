@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { CITY } from '../config';
 import { Rng } from '../core/rng';
 import { POOL_LIGHTS, type TowerUniforms } from '../render/materials';
-import { SIDEWALK_HEIGHT, type CityLayout } from './cityLayout';
+import { SIDEWALK_HEIGHT, WATER_LEVEL, type CityLayout } from './cityLayout';
 
 /** Shared by streaks and splashes: where a drop is, and where the umbrella keeps things dry. */
 const DROP_GLSL = /* glsl */ `
@@ -135,7 +135,7 @@ const IMPACT_VERT = /* glsl */ `
   uniform sampler2D uPuddles;
   /** Street grid: origin, pitch, half road width, block size. */
   uniform vec4 uGrid;
-  /** Plaza: x, z, radius of the fountain. */
+  /** Plaza: x, z, radius of the pond. */
   uniform vec3 uPlaza;
   ${DROP_GLSL}
   ${SPLASH_VERT}
@@ -154,9 +154,9 @@ const IMPACT_VERT = /* glsl */ `
     float pool = length(fromPlaza);
 
     float y = inset > 0.0 ? ${SIDEWALK_HEIGHT.toFixed(2)} : 0.0;
-    // The road's puddle map: dark blotches are water.
-    bool ripple = inset <= 0.0 && textureLod(uPuddles, vec2(q.x + 800.0, 800.0 - q.y) / 22.0, 0.0).g < 0.3;
-    if (pool < uPlaza.z) y = 1.0;
+    // The road's puddle map: dark blotches are water. So is the pond.
+    bool ripple = pool < uPlaza.z || (inset <= 0.0 && textureLod(uPuddles, vec2(q.x + 800.0, 800.0 - q.y) / 22.0, 0.0).g < 0.3);
+    if (pool < uPlaza.z) y = ${WATER_LEVEL.toFixed(2)};
 
     float life = ripple ? 0.75 : 0.3;
     bool indoors = inset > ${CITY.sidewalk.toFixed(1)} && !plaza;

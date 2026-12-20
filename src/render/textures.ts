@@ -123,61 +123,6 @@ export function billboardTextures(): THREE.CanvasTexture[] {
   });
 }
 
-let glow: THREE.CanvasTexture | null = null;
-/** Soft radial blob used for light pools and fake wet-road reflections (one shared instance). */
-export function glowTexture(): THREE.CanvasTexture {
-  if (glow) return glow;
-  const [c, ctx] = canvas(64, 64);
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  return (glow = finish(c));
-}
-
-export function checkerTexture(a: number, b: number, cells = 8): THREE.CanvasTexture {
-  const [c, ctx] = canvas(cells * 8, cells * 8);
-  for (let y = 0; y < cells; y++)
-    for (let x = 0; x < cells; x++) {
-      ctx.fillStyle = css((x + y) % 2 ? a : b);
-      ctx.fillRect(x * 8, y * 8, 8, 8);
-    }
-  const t = finish(c, true);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-/** Night skyline as seen through the apartment window. */
-export function skylineTexture(): THREE.CanvasTexture {
-  const rng = new Rng(8);
-  const [c, ctx] = canvas(512, 256);
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#0b0c24');
-  g.addColorStop(1, '#3a1d4f');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 256);
-  for (let layer = 0; layer < 3; layer++) {
-    let x = 0;
-    while (x < 512) {
-      const w = rng.int(18, 50);
-      const h = rng.int(60, 200) - layer * 30;
-      const shade = 14 + layer * 10;
-      ctx.fillStyle = `rgb(${shade},${shade},${shade + 22})`;
-      ctx.fillRect(x, 256 - h, w, h);
-      for (let wy = 256 - h + 6; wy < 250; wy += 8)
-        for (let wx = x + 3; wx < x + w - 3; wx += 6)
-          if (rng.chance(0.3)) {
-            ctx.fillStyle = css(rng.chance(0.7) ? 0xffc86b : NEON[rng.pick(NEON_KEYS)], 0.9);
-            ctx.fillRect(wx, wy, 3, 4);
-          }
-      x += w + rng.int(0, 6);
-    }
-  }
-  return finish(c, true);
-}
-
 export const neonColor = (key: NeonKey, intensity = 1): THREE.Color => new THREE.Color(NEON[key]).multiplyScalar(intensity);
 
 const BANNER_WORDS = ['HOTEL', 'BAR', 'RAMEN', 'OPEN', 'CLINIC', 'KARAOKE', 'SUSHI', 'TATTOO'];

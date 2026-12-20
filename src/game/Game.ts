@@ -3,7 +3,7 @@
  * rendering or level-building logic of its own.
  */
 import * as THREE from 'three';
-import { CAMERA, LANDMARKS, NEON, PLAYER, RENDER, TIME, type LandmarkId } from '../config';
+import { CAMERA, LANDMARKS, NEON, PLAYER, RENDER, TIME, TITLE_SHOT, type LandmarkId } from '../config';
 import { FrameLimiter } from '../core/FrameLimiter';
 import type { Input } from '../core/Input';
 import { cycle, PIXEL_SIZES, type ArtStyle, type Settings, type SettingsStore } from '../core/settings';
@@ -18,6 +18,7 @@ import { CityLevel } from '../world/CityLevel';
 import { CameraRig } from './CameraRig';
 import type { FrameContext, Interactable, Level } from './Level';
 import { Player } from './Player';
+import { TitleShot } from './TitleShot';
 
 const NIGHT_HOURS = 9; // 20:00 → 05:00
 const FADE_SECONDS = 0.28;
@@ -37,7 +38,7 @@ export class Game {
   private interiorModule: Promise<InteriorModule> | null = null;
   /** Keeps the screen black while a level is still loading. */
   private holdFade = false;
-  private readonly attractTarget = new THREE.Vector3();
+  private readonly title: TitleShot;
   private readonly limiter = new FrameLimiter(RENDER.maxFps);
   private readonly visited: Set<LandmarkId>;
   private level: Level;
@@ -70,7 +71,7 @@ export class Game {
     // One atlas pair shared by the courier and every pedestrian.
     const sprites = { characters: characterAtlas(), umbrellas: umbrellaAtlas(UMBRELLA_COLORS) };
     this.player = new Player(sprites.characters, sprites.umbrellas);
-    this.city = new CityLevel(id => this.enter(id), neonEnvironment(this.renderer.gl), sprites);
+    this.city = new CityLevel({ enter: id => this.enter(id), toast: t => this.hud.toast(t), sfx: k => this.audio.sfx(k) }, neonEnvironment(this.renderer.gl), sprites);
     this.city.street.onHonk = (x, z) => {
       if (this.level !== this.city || this.mode !== 'play') return;
       const p = this.player.position;
@@ -80,6 +81,7 @@ export class Game {
       const splashed = this.level.footfall?.(x, z, force) ?? false;
       this.audio.sfx(splashed ? 'splash' : 'step', 0.5 + 0.5 * force);
     };
+    this.title = new TitleShot(this.renderer.camera, this.city.layout.plaza, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.hud.buildNavigation(this.city.layout, [...this.city.landmarkDoors.values()]);
     this.visited = loadVisited();
     this.hud.setVisited(this.visited, LANDMARKS.length);
@@ -92,7 +94,7 @@ export class Game {
     this.renderer.gl.compile(this.city.scene, this.renderer.camera);
   }
 
-  /** Starts rendering the slow fly-over that sits behind the title screen. */
+  /** Starts rendering the slow orbit that sits behind the title screen. */
   attract(): void {
     document.body.classList.add('attract');
     this.clock.start();
@@ -100,13 +102,22 @@ export class Game {
   }
 
   start(): void {
-    this.transition(() => {
+    const begin = (): void => {
       this.mode = 'play';
       document.body.classList.remove('attract');
       this.input.enabled = true;
       this.switchTo(this.city, this.city.spawn.x, this.city.spawn.z, this.city.spawn.yaw);
       this.hud.toast('WASD MOVE · DRAG LOOK · E INTERACT · ESC OPTIONS', 6);
-    }, false);
+    };
+    if (this.title.still) {
+      this.transition(() => {
+        begin();
+        this.title.land();
+      }, false);
+    } else {
+      begin();
+      this.title.leave();
+    }
     // Warm the interiors chunk once the street is up, so doors open instantly.
     window.setTimeout(() => void this.loadInteriors().catch(() => undefined), 2500);
   }
@@ -195,8 +206,8 @@ export class Game {
     this.player.ground = this.level.groundAt(p.x, p.z);
     this.player.setRain(inCity ? this.rainAmount : 0, dt);
     this.player.sync(dt);
-    if (this.mode === 'attract') this.flyOver();
-    else this.rig.update(dt, this.input, p, this.level.world, this.level.cameraBox);
+    if (this.mode === 'play') this.rig.update(dt, this.input, p, this.level.world, this.level.cameraBox);
+    if (this.title.landed < 1) this.title.update(dt, this.time, this.rig.focus, this.level.view);
     this.updateLens();
 
     const night = (((this.time / TIME.cycleSeconds + this.nightOffset) % 1) + 1) % 1;
@@ -219,45 +230,22 @@ export class Game {
     this.input.endFrame();
   }
 
-  /**
-   * Title-screen shot: a slow telephoto crane along the avenue south of the
-   * plaza, focused on the street like a tilt-shift miniature. Hard cut on loop.
-   */
-  private flyOver(): void {
-    const cam = this.renderer.camera;
-    const L = this.city.layout;
-    const z = L.roadLines[Math.floor(L.roadLines.length / 2)]!;
-    const span = L.extent * 0.7;
-    // Glide west down the avenue; the crane trails above the roadway itself,
-    // so no building ever comes between it and the street.
-    const x = span / 2 - ((this.time * 2.4) % span);
-    const yaw = Math.PI / 2 + Math.sin(this.time * 0.09) * 0.14;
-    const pitch = 0.62;
-    const d = 30;
-    this.attractTarget.set(x, 1, z + 3);
-    cam.position.set(
-      x + Math.sin(yaw) * Math.cos(pitch) * d,
-      1 + Math.sin(pitch) * d,
-      z + 3 + Math.cos(yaw) * Math.cos(pitch) * d,
-    );
-    cam.lookAt(this.attractTarget);
-  }
-
   /** Points the cutaway capsule and the depth-of-field focus at what matters. */
   private updateLens(): void {
     const cam = this.renderer.camera;
     const view = this.level.view;
-    const b = CUTAWAY.uCutB.value;
-    if (this.mode === 'attract') {
-      b.copy(this.attractTarget);
-      CUTAWAY.uCutR.value = view.cutaway * 1.6;
-    } else {
-      const p = this.player.position;
-      b.set(p.x, p.y + this.player.ground + 1, p.z);
-      CUTAWAY.uCutR.value = view.collide ? 0 : view.cutaway;
-    }
+    const p = this.player.position;
+    const courier = CUTAWAY.uCutB.value.set(p.x, p.y + this.player.ground + 1, p.z);
     CUTAWAY.uCutA.value.copy(cam.position);
-    this.renderer.setLens(cam.position.distanceTo(b), this.mode === 'attract' ? 7 : view.focusRange, view.tilt);
+    const k = this.title.landed;
+    // Nothing stands in the way of the title shot.
+    CUTAWAY.uCutR.value = view.collide ? 0 : view.cutaway * k;
+    const { lerp } = THREE.MathUtils;
+    this.renderer.setLens(
+      lerp(TITLE_SHOT.radius, cam.position.distanceTo(courier), k),
+      lerp(TITLE_SHOT.focusRange, view.focusRange, k),
+      lerp(TITLE_SHOT.tilt, view.tilt, k),
+    );
   }
 
   private handleActions(): void {
@@ -419,6 +407,7 @@ export class Game {
 
   private switchTo(level: Level, x: number, z: number, yaw: number, cameraYaw = yaw): void {
     this.level = level;
+    if (level !== this.city) this.title.land();
     level.scene.add(this.player.root);
     this.player.ground = level.groundAt(x, z);
     this.player.place(x, z, yaw);

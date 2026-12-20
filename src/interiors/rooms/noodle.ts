@@ -1,11 +1,11 @@
 /** NEON NOODLES: a long ramen counter, two cooks, and steam up to the lanterns. */
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, boards, cooler, corners, neonAcross, paint, panel, scuff, slips, tiles, tx, uprights } from '../../render/brushes';
 import { darker, lighter, mixHex, Picture } from '../../render/picture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { BOWL, INK, plant, poster } from '../../render/stamps';
 import { paintLantern } from '../../world/venueFronts';
-import { bevel, boards, cooler, corners, neonAcross, paint, panel, scuff, slips, tiles, tx, uprights } from '../roomArt';
 import type { Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 

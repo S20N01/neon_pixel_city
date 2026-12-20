@@ -1,11 +1,11 @@
 /**
- * Brushes for the rooms' pictures: boards, tiles, neon lettering, shelves.
- * Everything is in texels, 16 per metre, y up. Pure module.
+ * Brushes for painted pictures: panels, boards, tiles, neon lettering, full
+ * shelves. Everything is in texels, 16 per metre, y up. Pure module.
  */
 import type { Rng } from '../core/rng';
-import { darker, lighter, mixHex, Picture, textWidth } from '../render/picture';
-import { INK } from '../render/stamps';
 import { FACADE } from '../world/facade';
+import { darker, lighter, mixHex, Picture, textWidth } from './picture';
+import { INK } from './stamps';
 
 /** Texels per metre, as everywhere in the city. */
 export const TX = FACADE.texels;
@@ -70,19 +70,6 @@ export function tiles(p: Picture, rng: Rng, x: number, y: number, w: number, h: 
       const th = Math.min(size - 1, h - j);
       p.rect(x + i, y + j, tw, th, c);
       p.rect(x + i, y + j + th - 1, tw, 1, lighter(c, 0.12));
-    }
-  }
-}
-
-export function bricks(p: Picture, rng: Rng, x: number, y: number, w: number, h: number, color: number, mortar = darker(color, 0.45)): void {
-  p.rect(x, y, w, h, mortar);
-  for (let j = 0, row = 0; j < h; j += 4, row++) {
-    for (let i = row % 2 ? -5 : 0; i < w; i += 10) {
-      const from = Math.max(i, 0);
-      const c = mixHex(darker(color, 0.2), lighter(color, 0.12), rng.next());
-      const bw = Math.min(i + 9, w) - from;
-      const bh = Math.min(3, h - j);
-      if (bw > 0) p.rect(x + from, y + j, bw, bh, c), p.rect(x + from, y + j + bh - 1, bw, 1, lighter(c, 0.1));
     }
   }
 }

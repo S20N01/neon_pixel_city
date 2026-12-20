@@ -31,12 +31,14 @@ describe('sanitize', () => {
   });
 
   it('keeps valid fields and drops wrong types, out-of-range values and unknown keys', () => {
-    const s = sanitize({ style: 'hd2d', pixel: 7, glow: 9, music: 0.4, invertY: 'yes', fpsCap: 45, secret: 1 });
+    const s = sanitize({ style: 'hd2d', pixel: 7, glow: 9, music: 0.4, invertY: 'yes', reflections: false, fpsCap: 45, secret: 1 });
     expect(s.style).toBe('hd2d');
     expect(s.pixel).toBe(DEFAULT_SETTINGS.pixel);
     expect(s.glow).toBe(DEFAULT_SETTINGS.glow);
     expect(s.music).toBe(0.4);
     expect(s.invertY).toBe(false);
+    expect(s.reflections).toBe(false);
+    expect(sanitize({ reflections: 'no' }).reflections).toBe(true);
     expect(s.fpsCap).toBe(45);
     expect('secret' in s).toBe(false);
   });

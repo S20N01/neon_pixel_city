@@ -11,11 +11,11 @@ import * as THREE from 'three';
 import { CAMERA, LANDMARKS, NEON, type LandmarkDef, type LandmarkId } from '../config';
 import { CollisionWorld } from '../core/Collision';
 import type { FrameContext, Interactable, Level } from '../game/Level';
+import { neon, tx } from '../render/brushes';
 import { darker } from '../render/picture';
 import { INK } from '../render/stamps';
 import type { StreetMirror } from '../render/wetGround';
 import type { InteriorHooks, Room } from './room';
-import { neon, tx } from './roomArt';
 import { FRONT, RoomKit } from './RoomKit';
 import { apartment } from './rooms/apartment';
 import { arcade } from './rooms/arcade';
@@ -93,10 +93,10 @@ export class InteriorLevel implements Level {
     // A rubber mat with the word on it.
     const [cx, cy] = k.on(0, z - 1.9);
     const f = k.floor;
-    f.rect(cx - 20, cy - 8, 40, 16, 0x0d0c16);
-    f.box(cx - 20, cy - 8, 40, 16, darker(NEON.red, 0.62));
-    for (let x = cx - 18; x < cx + 18; x += 2) f.rect(x, cy - 7, 1, 14, 0x15131f);
-    f.text(cx - 15, cy - 5, 'EXIT', NEON.red, 0.95, 2);
+    f.rect(cx - 15, cy - 5, 30, 11, 0x1a1824);
+    for (let x = cx - 14; x < cx + 14; x += 2) f.rect(x, cy - 4, 1, 9, 0x262334);
+    f.box(cx - 15, cy - 5, 30, 11, darker(NEON.red, 0.5));
+    f.text(cx - 7, cy - 2, 'EXIT', NEON.red, 1.1);
     f.rect(cx - dw / 2, 1, dw, 1, NEON.cyan, 1.4);
 
     const cyan = new THREE.Color(NEON.cyan);

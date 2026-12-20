@@ -1,10 +1,10 @@
 /** 24/7 MART: full shelves, humming coolers, and a clerk who has seen it all. */
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, cooler, corners, neonAcross, paint, panel, scuff, tiles, tx } from '../../render/brushes';
 import { darker, lighter, Picture } from '../../render/picture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { INK, ONIGIRI, poster, shelf } from '../../render/stamps';
-import { bevel, cooler, corners, neonAcross, paint, panel, scuff, tiles, tx } from '../roomArt';
 import type { Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 

@@ -55,23 +55,24 @@ const LIGHT_GLSL = /* glsl */ `
 
   /** Light on a surface, in flat bands with dithered edges (\`cell\` is the texel used for the dither). */
   vec3 roomLight(vec3 n, vec3 wp, vec2 cell) {
-    vec3 light = mix(uDown, uUp, n.y * 0.5 + 0.5);
-    float dq = bayer4(cell);
+    vec3 lamps = vec3(0.0);
     for (int i = 0; i < ${ROOM_LIGHTS}; i++) {
       vec3 L = uLightPos[i] - wp;
       float d = length(L);
-      float pool = pow(clamp(1.0 - d / uLightRange[i], 0.0, 1.0), 2.0) * (0.25 + 0.75 * max(dot(n, L / max(d, 1e-3)), 0.0));
-      // Flat bands; only a narrow strip between two of them is dithered.
-      pool = mix(pool, floor(pool * 7.0 + 0.5 + (dq - 0.5) * 0.5) / 7.0, uBands);
-      light += uLightColor[i] * pool;
+      lamps += uLightColor[i] * pow(clamp(1.0 - d / uLightRange[i], 0.0, 1.0), 2.0) * (0.25 + 0.75 * max(dot(n, L / max(d, 1e-3)), 0.0));
     }
+    // One set of flat bands for all lamps together, evenly spaced to the eye (hence the root). Only a narrow strip between two of them is dithered.
+    float v = sqrt(max(lamps.r, max(lamps.g, lamps.b)));
+    float band = floor(v * 8.0 + 0.5 + (bayer4(cell) - 0.5) * 0.4) / 8.0;
+    lamps *= mix(1.0, band * band / max(v * v, 1e-4), uBands);
+    vec3 light = mix(uDown, uUp, n.y * 0.5 + 0.5) + lamps;
     if (uBall.w > 0.0) {
       // Specks from the mirror ball, sweeping around the room.
       vec3 q = normalize(wp - uBall.xyz);
-      vec2 g = vec2(atan(q.z, q.x) * 7.0 + uTime * 1.1, asin(q.y) * 9.0);
-      vec2 id = vec2(mod(floor(g.x), 44.0), floor(g.y));
+      vec2 g = vec2((atan(q.z, q.x) * 0.15915 + 0.5) * 60.0 + uTime * 1.3, asin(q.y) * 12.0);
+      vec2 id = vec2(mod(floor(g.x), 60.0), floor(g.y));
       vec2 f = fract(g) - 0.5;
-      float on = step(max(abs(f.x), abs(f.y)), 0.16) * step(0.5, h21(id));
+      float on = step(max(abs(f.x), abs(f.y)), 0.13) * step(0.55, h21(id));
       light += (0.35 + hue(h21(id + 3.0))) * on * uBall.w * max(dot(n, -q), 0.0);
     }
     return light;
@@ -213,7 +214,13 @@ export function createFloorMaterial(picture: Picture, room: RoomUniforms, mirror
         vec2 centre = (cell + 0.5) / uTexels;
         vec3 at = vWorld + vec3((centre.x - vAt.x) / max(dFdx(vAt.x), 1e-6) * dFdx(vWorld.x), 0.0, 0.0);
         if (code == 255) {
-          col = mix(col, mirrored(vWorld, vec2(0.0), 0.0), 0.3 + 0.55 * graze);
+          // Something drips from the ceiling: rings spread and shake the reflection.
+          vec2 p = vWorld.xz * 0.8;
+          vec2 spot = floor(p);
+          float age = fract(uTime * 0.55 + h21(spot));
+          float r = length((floor(fract(p) * 20.0) + 0.5) / 20.0 - 0.3 - 0.4 * vec2(h21(spot + 3.0), h21(spot + 7.0)));
+          float ring = step(abs(r - age * 0.55), 0.03) * (1.0 - age) + step(r, 0.05) * step(age, 0.08);
+          col = mix(col, mirrored(vWorld, vec2(0.0, 0.02 * ring), 0.0), 0.3 + 0.4 * graze) + ring * vec3(0.10, 0.13, 0.14);
         } else if (shine > 0.0) {
           float r = h21(cell);
           vec3 sum = vec3(0.0);

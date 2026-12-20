@@ -1,22 +1,27 @@
 /**
- * Traffic-light masts and pedestrian signals for every intersection, driven
- * by the SignalNetwork. Each corner mast hangs a head over the lane it serves
- * (right-hand traffic, near side). Lamp colours are only re-uploaded when a
- * light actually changes.
+ * Traffic lights and pedestrian signals for every intersection, driven by the
+ * SignalNetwork. Each corner mast hangs a head over the lane it serves
+ * (right-hand traffic, near side) and shows the little figures to both
+ * crossings. Lamp colours are only re-uploaded when a light actually changes.
  */
 import * as THREE from 'three';
 import { CITY } from '../config';
-import type { Axis, SignalNetwork } from '../sim/signals';
-import { coloredBox, merge } from '../render/geometry';
-import { dissolve } from '../render/materials';
+import { bevel, paint, panel } from '../render/brushes';
+import { createPaintedMaterial, dissolve, pictureTexture, type TowerUniforms } from '../render/materials';
+import { Modeller, type Model } from '../render/Modeller';
+import { darker, lighter, Picture } from '../render/picture';
+import { INK, solid } from '../render/stamps';
 import { LANE_OFFSET } from '../sim/roadTraffic';
-import { SIGNAL_INSET } from './cityLayout';
+import type { Axis, SignalNetwork } from '../sim/signals';
+import { SIDEWALK_HEIGHT, SIGNAL_INSET } from './cityLayout';
 
-const OFF = { red: new THREE.Color(0.14, 0.02, 0.03), yellow: new THREE.Color(0.14, 0.09, 0.02), green: new THREE.Color(0.02, 0.12, 0.08) };
-const ON = { red: new THREE.Color(5, 0.35, 0.35), yellow: new THREE.Color(5, 3.2, 0.5), green: new THREE.Color(0.4, 5, 2.6) };
-const WALK = new THREE.Color(2.6, 3.6, 4.2);
-const STOP = new THREE.Color(4.5, 1.2, 0.3);
-const DARK = new THREE.Color(0.1, 0.05, 0.03);
+/** Lens colours, lit and not. */
+const LENS = {
+  red: [new THREE.Color(2.4, 0.1, 0.12), new THREE.Color(0.09, 0.014, 0.024)],
+  yellow: [new THREE.Color(2.4, 1.4, 0.12), new THREE.Color(0.085, 0.052, 0.012)],
+  green: [new THREE.Color(0.1, 2.2, 1.2), new THREE.Color(0.012, 0.07, 0.05)],
+} as const;
+const LENSES = ['red', 'yellow', 'green'] as const;
 
 /** Corner (sx, sz) → the travel direction whose near-side signal it holds, and mast rotation. */
 const CORNERS: { sx: number; sz: number; axis: Axis; rot: number }[] = [
@@ -26,6 +31,88 @@ const CORNERS: { sx: number; sz: number; axis: Axis; rot: number }[] = [
   { sx: 1, sz: 1, axis: 'z', rot: Math.PI / 2 }, // serves -z travel
 ];
 
+/** Heights above the road: the mast, the middle of the traffic light, and the two figures (stop above walk). */
+const Y = { mast: 5.4, head: 4.5, stop: 2.86, walk: 2.46 } as const;
+/** Half the depth of the traffic light and of the pedestrian signal. */
+const DEEP = { head: 0.17, figures: 0.19 } as const;
+
+const STAND = [
+  '..##..',
+  '..##..',
+  '.####.',
+  '.####.',
+  '.####.',
+  '..##..',
+  '..##..',
+  '..##..',
+];
+const WALK = [
+  '..##..',
+  '..##..',
+  '.###..',
+  '######',
+  '..##..',
+  '.####.',
+  '##..#.',
+  '#...##',
+];
+
+/** What the lamps shine through, in white: a round lens, somebody standing, somebody walking. 8 texels each. */
+function lampPicture(): Picture {
+  const p = new Picture(24, 8);
+  p.rect(0, 0, 24, 8, 0x0a0a0c);
+  p.disc(3.5, 3.5, 4, 0xe6e6e6);
+  p.rect(2, 4, 2, 2, 0xffffff);
+  p.sprite(9, 0, STAND, solid(0xffffff));
+  p.sprite(17, 0, WALK, solid(0xffffff));
+  return p;
+}
+
+/** A lamp facing −x that shows one of the three pictures. */
+function lampGeometry(size: number, which: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(size, size).rotateY(-Math.PI / 2);
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (which + uv.getX(i)) / 3);
+  return g;
+}
+
+/** Local frame: the mast at the origin, its arm along −z, the light facing −x, toward oncoming cars. */
+function mastModel(reach: number): Model {
+  const m = new Modeller();
+  const STEEL = 0x4a5288;
+  const CASE = 0x262b4c;
+  const wrap = paint(0.8, Y.mast, (p, w, h) => {
+    p.rect(0, 0, w, h, STEEL);
+    p.rect(0, 0, w, 2, darker(STEEL, 0.5));
+    for (let j = 0; j < 8; j++) for (let i = 0; i < w; i++) p.px(i, 4 + j, (i + j) % 8 < 4 ? 0xf8c63a : INK, (i + j) % 8 < 4 ? 0.2 : 0);
+    p.rect(0, 13, w, 1, lighter(STEEL, 0.35));
+    for (let y = 30; y < h; y += 20) p.rect(0, y, w, 1, darker(STEEL, 0.35));
+  });
+  m.lathe([[0.18, 0], [0.17, 0.14], [0.12, 0.2], [0.11, 0.86], [0.08, 0.92], [0.07, Y.mast]], 0, 0, wrap, darker(STEEL, 0.4), 6);
+  m.limb([0, Y.mast - 0.5, 0], [0, Y.mast - 0.1, -0.9], 0.06, 0.05, STEEL, 5);
+  m.limb([0, Y.mast - 0.1, -0.9], [0, Y.mast - 0.04, -reach - 0.1], 0.05, 0.045, STEEL, 5);
+
+  // The traffic light: a hood over every lens, and a board behind it with a reflective edge.
+  m.place(0, -reach, 0, () => {
+    const back = paint(0.62, 1.4, (p, w, h) => {
+      p.rect(0, 0, w, h, 0xf2ead0, 0.22);
+      p.rect(1, 1, w - 2, h - 2, INK);
+    });
+    m.box(0.06, 1.4, 0.62, 0.14, Y.head - 0.7, 0, { left: back, all: darker(CASE, 0.3) });
+    m.box(DEEP.head * 2, 1.16, 0.36, 0, Y.head - 0.58, 0, { all: CASE, top: lighter(CASE, 0.25) });
+    for (const y of [0.36, 0, -0.36]) m.box(0.16, 0.04, 0.32, -DEEP.head - 0.08, Y.head + y + 0.14, 0, { all: CASE, top: lighter(CASE, 0.35) });
+  });
+
+  // The figures for pedestrians, and the button that may or may not be connected to anything.
+  m.box(DEEP.figures * 2, 0.92, DEEP.figures * 2, 0, Y.walk - 0.26, 0, { all: panel(DEEP.figures * 2, 0.92, CASE), top: lighter(CASE, 0.25) });
+  const button = paint(0.24, 0.34, (p, w, h) => {
+    bevel(p, 0, 0, w, h, 0xf8c63a);
+    p.rect(1, 1, 2, 2, 0xff5a4a, 1.2);
+  });
+  m.box(0.24, 0.34, 0.24, 0.02, 1.2, 0.02, { sides: button, all: 0xa8822a });
+  return m.model();
+}
+
 interface Head {
   signal: number;
   axis: Axis;
@@ -33,70 +120,59 @@ interface Head {
 
 export class SignalRenderer {
   readonly group = new THREE.Group();
-  private readonly bulbs: THREE.InstancedMesh;
-  private readonly walkLamps: THREE.InstancedMesh;
+  private readonly lenses: THREE.InstancedMesh;
+  private readonly stand: THREE.InstancedMesh;
+  private readonly walk: THREE.InstancedMesh;
   private readonly heads: Head[] = [];
   private readonly peds: Head[] = [];
   private readonly state: Int8Array;
   private readonly pedState: Int8Array;
   private time = 0;
 
-  constructor(private readonly signals: SignalNetwork, intersections: readonly { x: number; z: number }[]) {
+  constructor(private readonly signals: SignalNetwork, intersections: readonly { x: number; z: number }[], tower: TowerUniforms) {
     const half = CITY.roadWidth / 2 + SIGNAL_INSET;
     const reach = half - LANE_OFFSET; // mast arm length to sit over the lane centre
-    // Local frame: mast at origin, arm along -z, head faces -x (toward oncoming cars).
-    const metal = 0x2a2c44;
-    const mastGeo = merge([
-      coloredBox(0.16, 5.3, 0.16, 0, 2.65, 0, metal),
-      coloredBox(0.12, 0.12, reach + 0.3, 0, 5.15, -reach / 2, metal),
-      coloredBox(0.36, 1.15, 0.36, 0, 4.45, -reach, 0x181a2c),
-      coloredBox(0.06, 1.3, 0.5, 0.2, 4.45, -reach, 0x101220), // backplate
-      coloredBox(0.3, 0.5, 0.3, 0, 2.55, 0, 0x181a2c), // pedestrian signal housing
-    ]);
-    const metalMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const bulbMat = new THREE.MeshBasicMaterial();
-    dissolve(metalMat);
-    dissolve(bulbMat);
-    const masts = new THREE.InstancedMesh(mastGeo, metalMat, intersections.length * 4);
-    const bulbGeo = new THREE.BoxGeometry(0.06, 0.24, 0.24);
-    this.bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, intersections.length * 12);
-    this.walkLamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 0.32, 0.26), bulbMat, intersections.length * 8);
+    const n = intersections.length * CORNERS.length;
+    const mast = mastModel(reach);
+    const masts = new THREE.InstancedMesh(mast.geometry, createPaintedMaterial(tower, mast.skin), n);
+    const lamp = new THREE.MeshBasicMaterial({ map: pictureTexture(lampPicture()) });
+    dissolve(lamp);
+    this.lenses = new THREE.InstancedMesh(lampGeometry(0.3, 0), lamp, n * 3);
+    this.stand = new THREE.InstancedMesh(lampGeometry(0.36, 1), lamp, n * 2);
+    this.walk = new THREE.InstancedMesh(lampGeometry(0.36, 2), lamp, n * 2);
 
     const o = new THREE.Object3D();
-    let mi = 0;
-    let bi = 0;
-    let wi = 0;
+    const put = (mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, turn: number): void => {
+      o.position.set(x, y, z);
+      o.rotation.set(0, turn, 0);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+    };
     intersections.forEach((c, signal) => {
       for (const k of CORNERS) {
         const x = c.x + k.sx * half;
         const z = c.z + k.sz * half;
-        o.position.set(x, 0, z);
-        o.rotation.set(0, k.rot, 0);
-        o.updateMatrix();
-        masts.setMatrixAt(mi++, o.matrix);
-        // Three lamps on the head's face: red, yellow, green from the top.
-        for (let lamp = 0; lamp < 3; lamp++) {
-          const local = new THREE.Vector3(-0.2, 4.82 - lamp * 0.36, -reach).applyAxisAngle(THREE.Object3D.DEFAULT_UP, k.rot);
-          o.position.set(x + local.x, local.y, z + local.z);
-          o.updateMatrix();
-          this.bulbs.setMatrixAt(bi++, o.matrix);
-        }
+        put(masts, this.heads.length, x, SIDEWALK_HEIGHT, z, k.rot);
+        LENSES.forEach((_, i) => {
+          const at = new THREE.Vector3(-DEEP.head - 0.01, SIDEWALK_HEIGHT + Y.head + 0.36 - i * 0.36, -reach).applyAxisAngle(THREE.Object3D.DEFAULT_UP, k.rot);
+          put(this.lenses, this.heads.length * 3 + i, x + at.x, at.y, z + at.z, k.rot);
+        });
         this.heads.push({ signal, axis: k.axis });
-        // Pedestrian lamps face the opposite kerb of each crossing from this corner.
+        // The figures look across the street this corner's crossings lead over.
         for (const axis of ['x', 'z'] as const) {
           const nx = axis === 'x' ? -k.sx : 0;
           const nz = axis === 'z' ? -k.sz : 0;
-          o.position.set(x + nx * 0.17, 2.55, z + nz * 0.17);
-          o.rotation.set(0, Math.atan2(nz, nx) * -1, 0);
-          o.updateMatrix();
-          this.walkLamps.setMatrixAt(wi++, o.matrix);
+          const d = DEEP.figures + 0.01;
+          const turn = Math.atan2(nz, -nx);
+          put(this.stand, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + Y.stop, z + nz * d, turn);
+          put(this.walk, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + Y.walk, z + nz * d, turn);
           this.peds.push({ signal, axis });
         }
       }
     });
     this.state = new Int8Array(this.heads.length).fill(-1);
     this.pedState = new Int8Array(this.peds.length).fill(-1);
-    for (const m of [masts, this.bulbs, this.walkLamps]) {
+    for (const m of [masts, this.lenses, this.stand, this.walk]) {
       m.matrixAutoUpdate = false;
       m.computeBoundingSphere();
       this.group.add(m);
@@ -108,27 +184,26 @@ export class SignalRenderer {
     this.time += dt;
     let dirty = false;
     this.heads.forEach((h, i) => {
-      const light = this.signals.light(h.signal, h.axis);
-      const s = light === 'red' ? 0 : light === 'yellow' ? 1 : 2;
+      const s = LENSES.indexOf(this.signals.light(h.signal, h.axis));
       if (s === this.state[i]) return;
       this.state[i] = s;
-      this.bulbs.setColorAt(i * 3, s === 0 ? ON.red : OFF.red);
-      this.bulbs.setColorAt(i * 3 + 1, s === 1 ? ON.yellow : OFF.yellow);
-      this.bulbs.setColorAt(i * 3 + 2, s === 2 ? ON.green : OFF.green);
+      LENSES.forEach((lens, k) => this.lenses.setColorAt(i * 3 + k, LENS[lens][s === k ? 0 : 1]));
       dirty = true;
     });
-    if (dirty) this.bulbs.instanceColor!.needsUpdate = true;
+    if (dirty) this.lenses.instanceColor!.needsUpdate = true;
 
     let pedDirty = false;
     const blink = Math.floor(this.time * 2.5) % 2;
     this.peds.forEach((p, i) => {
       const w = this.signals.walk(p.signal, p.axis);
+      // 0 walk, 1 stop, 2 the figure blinks: hurry up.
       const s = w === 'walk' ? 0 : w === 'stop' ? 1 : blink ? 1 : 2;
       if (s === this.pedState[i]) return;
       this.pedState[i] = s;
-      this.walkLamps.setColorAt(i, s === 0 ? WALK : s === 1 ? STOP : DARK);
+      this.walk.setColorAt(i, LENS.green[s === 0 ? 0 : 1]);
+      this.stand.setColorAt(i, LENS.red[s === 1 ? 0 : 1]);
       pedDirty = true;
     });
-    if (pedDirty) this.walkLamps.instanceColor!.needsUpdate = true;
+    if (pedDirty) this.walk.instanceColor!.needsUpdate = this.stand.instanceColor!.needsUpdate = true;
   }
 }

@@ -1,10 +1,10 @@
 /** PIXEL PALACE: rows of cabinets that all run, a dance machine, and a wall of prizes. */
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, corners, neon, neonAcross, paint, scuff } from '../../render/brushes';
 import { darker, lighter, mixHex, Picture, TICKER } from '../../render/picture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { CRAB, INK, poster, solid, SQUID } from '../../render/stamps';
-import { bevel, corners, neon, neonAcross, paint, scuff } from '../roomArt';
 import type { InteriorHooks, Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 import type { ScreenKind } from '../roomMaterials';

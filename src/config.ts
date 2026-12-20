@@ -75,6 +75,24 @@ export const CAMERA = {
   interior: { fov: 34, near: 0.5, clipAhead: 4.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.56, minPitch: 0.35, maxPitch: 1.1, lookHeight: 1.2, collide: false, cutaway: 1.3, focusRange: 4, tilt: 0.2 },
 } as const satisfies Record<string, CameraView>;
 
+/** Title screen: the camera circles the koi pond inside the ring of street lamps. Metres, degrees for the lens, radians, seconds. */
+export const TITLE_SHOT = {
+  radius: 14.8,
+  height: 5.2,
+  /** How far it rises and sinks on the way around. */
+  bob: 0.8,
+  lookHeight: 4.4,
+  fov: 42,
+  near: 3,
+  /** Where the orbit starts (the arcade is in the back), and how fast it turns: once around takes two minutes. */
+  from: 0.35,
+  turn: 0.05,
+  focusRange: 14,
+  tilt: 0.2,
+  /** Time to swing down to the courier once the game starts, if the camera is already on that side of the pond. */
+  handover: 2.3,
+} as const;
+
 export const RENDER = {
   /**
    * Target render height in pixels. The default pixel scale is picked so the

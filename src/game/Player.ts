@@ -77,6 +77,9 @@ export class Player {
       frames: 1,
       directional: false,
       glow: 1,
+      // The courier's light hangs right under the canopy.
+      lit: false,
+      lift: 0.72,
       depthBias: -0.06,
     });
     this.root.add(this.sprite.group, this.umbrella.group, this.model.root, this.light);

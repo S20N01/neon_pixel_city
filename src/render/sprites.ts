@@ -196,69 +196,78 @@ function sitLegs(f: Frame, look: Look, dir: number, hip: number): void {
   }
 }
 
-/** A cat, about 60 cm from nose to tail, at the bottom of the frame. */
+/** The cat, as rows of pixels: o fur, s stripe, w white, p pink, k closed eye, e open eye (it glows). */
+const CAT = {
+  face: ['oo.....oo', 'opo...opo', 'ooososooo', 'ooososooo', 'oeoooooeo', 'oeowpwoeo', '.owwwwwo.'],
+  asleep: ['oo.....oo', 'opo...opo', 'ooososooo', 'ooososooo', 'okkoookko', 'ooowpwooo', '.owwwwwo.'],
+  nape: ['oo.....oo', 'ooo...ooo', 'ooososooo', 'ooososooo', 'ooooooooo', 'ooosssooo', '.ooooooo.'],
+  profile: ['.o...o...', '.oo.opo..', '.oosooso.', 'oosoosoo.', 'oooooeoo.', 'oooooeowp', 'ooooowwww', '.oooowww.'],
+  chest: ['..ooooo..', '.oowwwoo.', '.oowwwoo.', 'ooowwwooo', 'ooowwwooo', 'oooowoooo', 'oowwowwoo', 'owwwowwwo'],
+  spine: ['..ooooo..', '.oosssoo.', '.ooooooo.', 'ooosssooo', 'ooooooooo', 'oosssssoo', 'ooooooooo', 'ooooooooo'],
+  haunch: ['....oooo..', '...ooooww.', '..oosoooww', '.oosoosoww', '.oosoosooo', 'oosoosoooo', 'oosooooooo', 'ooooooo.oo', 'oowwwoo.ww'],
+  flank: ['.oosoosoosoo.', 'oosoosoosoooo', 'ooooooooooooo', 'ooooooooooooo', '.oowwwwwwwoo.'],
+  curl: ['....ooooooo....', '..oosoosoosoo..', '.oosoosoosooso.', 'ooosoosoosoosoo'],
+  wrap: ['wsoossoossoo', 'wsoossoossoo'],
+} as const;
+
+/** A cat, some 70 cm from nose to tail, at the bottom of the frame. */
 function paintCat(f: Frame, look: Look, dir: number, frame: number): void {
   const fur = look.top;
   const stripe = look.hair;
   const white = look.shoes;
-  const floor = 38;
-  const head = (x: number, y: number, face: boolean, awake = true): void => {
-    f.rect(x, y, 7, 5, fur, P.head);
-    for (const ear of [x, x + 5]) {
-      f.rect(ear, y - 2, 2, 2, fur, P.head);
-      f.px(ear === x ? ear + 1 : ear, y - 1, 0xff9ab0, P.face);
-    }
-    f.rect(x + 2, y, 1, 2, stripe, P.hair);
-    f.rect(x + 4, y, 1, 2, stripe, P.hair);
-    if (!face) return;
-    for (const eye of [x + 1, x + 5]) f.px(eye, y + 2, awake ? 0xa8f070 : stripe, P.face, awake);
-    f.rect(x + 2, y + 3, 3, 2, white, P.head);
-    f.px(x + 3, y + 3, 0xff8a9a, P.face);
+  const palette: Record<string, number> = { o: fur, s: stripe, w: white, p: 0xff8aa0, k: shade(stripe, -0.5), e: 0xb8ff70 };
+  const draw = (x: number, y: number, rows: readonly string[], part: number): void => {
+    rows.forEach((row, j) => [...row].forEach((ch, i) => palette[ch] !== undefined && f.px(x + i, y + j, palette[ch], part, ch === 'e')));
   };
   if (look.cat === 'sleep') {
-    // Curled up, breathing.
-    const puff = frame % 4 < 2 ? 0 : 1;
-    f.rect(6, floor - 4 - puff, 13, 5 + puff, fur, P.torso);
-    f.rect(8, floor - 5 - puff, 9, 1, fur, P.torso);
-    for (const x of [9, 12, 15]) f.rect(x, floor - 5 - puff, 1, 3, stripe, P.hair);
-    if (dir !== 1) head(6, floor - 5, true, false);
-    f.rect(12, floor - 1, 8, 2, stripe, P.armBack);
+    // Curled up with the tail around the paws; the back rises and falls.
+    f.rect(6, 35, 15, 4, fur, P.torso);
+    draw(6, frame % 4 < 2 ? 31 : 32, CAT.curl, P.torso);
+    draw(9, 37, CAT.wrap, P.armBack);
+    draw(2, 32, CAT.asleep, P.head);
     return;
   }
   if (look.cat === 'sit') {
+    // Only the tip of the tail has anything to do.
     const swish = [0, 1, 2, 1][frame]!;
-    f.rect(17, floor - 1 - swish, 2, 2, stripe, P.armBack);
-    f.rect(15, floor, 3, 1, fur, P.armBack);
-    f.rect(8, floor - 8, 8, 9, fur, P.torso);
-    f.rect(7, floor - 3, 10, 4, fur, P.torso);
-    if (dir === 1) for (const y of [floor - 7, floor - 5, floor - 3]) f.rect(10, y, 4, 1, stripe, P.hair);
-    else f.rect(10, floor - 7, 4, 5, white, P.torso), f.rect(9, floor, 2, 1, white, P.shoe), f.rect(13, floor, 2, 1, white, P.shoe);
-    head(dir === 2 ? 10 : 8, floor - 14, dir !== 1);
+    const side = dir === 2 ? 2 : 19;
+    f.rect(dir === 2 ? 3 : 16, 37, 5, 2, fur, P.armBack);
+    f.rect(side, 35 - swish, 2, 3 + swish, stripe, P.armBack);
+    if (dir === 2) draw(6, 30, CAT.haunch, P.torso), draw(10, 23, CAT.profile, P.head);
+    else draw(8, 31, dir === 1 ? CAT.spine : CAT.chest, P.torso), draw(8, 24, dir === 1 ? CAT.nape : CAT.face, P.head);
     return;
   }
-  const step = [1, 0, -1, 0][frame]!;
+  const step = [2, 0, -2, 0][frame]!;
+  const sway = frame % 2;
   if (dir === 2) {
-    f.rect(6, floor - 8, 12, 5, fur, P.torso);
-    for (const x of [8, 11, 14]) f.rect(x, floor - 8, 1, 3, stripe, P.hair);
-    f.rect(7, floor - 4, 10, 1, white, P.torso);
-    for (const [x, s] of [[7, step], [9, -step], [14, -step], [16, step]] as const) {
-      f.rect(x + s, floor - 3, 2, 3, fur, s > 0 ? P.leg : P.legBack);
-      f.rect(x + s, floor, 2, 1, white, P.shoe);
+    // Far legs first, then the body, then the near ones: a trot.
+    for (const [x, s, near] of [[8, -step, false], [15, step, false], [6, step, true], [13, -step, true]] as const) {
+      const coat = near ? fur : shade(fur, -0.3);
+      f.rect(x + s / 2, 34, 2, 3, coat, near ? P.leg : P.legBack);
+      f.rect(x + s, 37, 2, 1, coat, near ? P.leg : P.legBack);
+      f.rect(x + s, 38, 2, 1, near ? white : shade(white, -0.3), P.shoe);
     }
-    f.rect(4, floor - 9 + (frame % 2), 2, 2, fur, P.armBack);
-    f.rect(3, floor - 13 + (frame % 2), 2, 4, stripe, P.armBack);
-    head(15, floor - 13, true);
+    f.rect(2 + sway, 23, 2, 3, stripe, P.armBack);
+    f.rect(2, 26, 2, 3, fur, P.armBack);
+    f.rect(3, 29, 3, 2, fur, P.armBack);
+    draw(5, 30, CAT.flank, P.torso);
+    draw(13, 23 + sway, CAT.profile, P.head);
+    return;
+  }
+  for (const [x, s] of [[9, step], [14, -step]] as const) {
+    f.rect(x, 35, 2, s < 0 ? 2 : 3, fur, P.leg);
+    f.rect(x, s < 0 ? 37 : 38, 2, 1, white, P.shoe);
+  }
+  if (dir === 1) {
+    draw(8, 22 + sway, CAT.nape, P.head);
+    draw(8, 28, CAT.spine, P.torso);
+    f.rect(11 + sway, 25, 2, 3, stripe, P.arm);
+    f.rect(11, 28, 2, 4, fur, P.arm);
   } else {
-    f.rect(8, floor - 8, 8, 6, fur, P.torso);
-    for (const [x, s] of [[8, step], [14, -step]] as const) {
-      f.rect(x, floor - 2, 2, 2 + Math.min(s, 0), fur, P.leg);
-      f.rect(x, floor + Math.min(s, 0), 2, 1, white, P.shoe);
-    }
-    if (dir === 1) {
-      for (const x of [10, 13]) f.rect(x, floor - 8, 1, 4, stripe, P.hair);
-      head(8, floor - 13, false);
-      f.rect(11 + step, floor - 12, 2, 6, stripe, P.armBack);
-    } else head(8, floor - 12, true);
+    f.rect(11 - sway, 20, 2, 3, stripe, P.armBack);
+    f.rect(11, 23, 2, 4, fur, P.armBack);
+    draw(8, 29, CAT.chest.slice(0, 6), P.torso);
+    draw(8, 24 + sway, CAT.face, P.head);
   }
 }
 

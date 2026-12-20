@@ -1,10 +1,10 @@
 /** NULL SPACE: racks, a wall of screens, and people who haven't seen daylight since the last patch. */
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, corners, neon, paint, panel, scuff, slips, tx } from '../../render/brushes';
 import { darker, lighter, LIVE, mixHex, Picture } from '../../render/picture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { INK, poster, SKULL } from '../../render/stamps';
-import { bevel, corners, neon, paint, panel, scuff, slips, tx } from '../roomArt';
 import type { Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 
@@ -66,8 +66,8 @@ function floorAndWalls(k: RoomKit, rng: Rng): void {
     for (let y = -r; y <= r; y++) {
       for (let dx = -r * 2; dx <= r * 2; dx++) {
         const d = Math.hypot(dx / 1.7, y) + Math.sin(dx * 0.4) * 1.2 + Math.cos(y * 0.7 + dx * 0.2) * 1.1;
-        if (d < r - 2) f.px(cx + dx, cy + y, 0x1c262e, LIVE);
-        else if (d < r) f.tone(cx + dx, cy + y, 1, 1, INK, 0.4);
+        if (d < r - 2) f.px(cx + dx, cy + y, d > r - 3.2 && y > 0 ? 0x8ba4ae : 0x4a606c, LIVE);
+        else if (d < r) f.tone(cx + dx, cy + y, 1, 1, INK, 0.35);
       }
     }
   }
@@ -133,7 +133,7 @@ function floorAndWalls(k: RoomKit, rng: Rng): void {
   for (const wall of k.walls) corners(wall);
 
   k.ceiling.rect(0, 0, k.ceiling.width, k.ceiling.height, 0x1f262f);
-  for (let x = 20; x < k.ceiling.width; x += 70) k.ceiling.rect(x, 20, 3, k.ceiling.height - 40, 0xd8fff0, 0.9);
+  for (const y of [34, 82, 124]) for (const x of [26, 98, 170]) k.ceiling.rect(x, y, 30, 3, 0xd8fff0, 0.8);
 }
 
 /** Two rows of racks, all of them busy. */

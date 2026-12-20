@@ -429,7 +429,8 @@ export function createTowerMaterial(): THREE.ShaderMaterial & { uniforms: TowerU
  * instance colour tints it), `aGlow` (emissive strength), and `aStretch` /
  * `aAnchor`, which let one mesh fit faces of any width: a stretched vertex
  * scales with the instance's x scale; an anchored one keeps its size and
- * sticks to the left end (−1), centre (0) or right end (+1).
+ * sticks to the left end (−1), centre (0) or right end (+1). `aRim` moves a
+ * vertex that many metres in from the instance's outer edges.
  *
  * `onFacade`: the details hang on a tower wall. Walls brighten with the
  * average glow of their windows once those shrink below a pixel (the tower's
@@ -456,6 +457,7 @@ export function createDetailMaterial(tower: TowerUniforms, onFacade: boolean): T
       attribute float aGlow;
       attribute float aStretch;
       attribute float aAnchor;
+      attribute float aRim;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vAlbedo;
@@ -481,6 +483,7 @@ export function createDetailMaterial(tower: TowerUniforms, onFacade: boolean): T
             p.x = aAnchor * 0.5 + (p.x - aAnchor * 0.5) / s.x;
             ex = 1.0;
           }
+          p.xz -= sign(p.xz) * aRim / s.xz;
           // Instances are a Y rotation R times a scale, so the normal matrix is
           // R·diag(1/ex, 1/sy, 1/sz) = mat3(instanceMatrix)·diag(1/(sx·ex), 1/sy², 1/sz²).
           nrm = mat3(instanceMatrix) * (normal / (s * vec3(ex, s.y, s.z)));
@@ -549,11 +552,12 @@ export function pictureTexture(p: Picture): THREE.DataTexture {
  * `car`: instances drive. Needs `aAxle` per vertex (z and radius of its wheel,
  * or zeros) and `aDrive` per car (metres driven, brakes 0..1); wheels turn,
  * LIVE texels are brake lights, and the paint is wet.
+ * `glass`: looks mean opacity instead of glow (GLOW_MAX would be solid), and both sides show.
  */
 export function createPaintedMaterial(
   tower: TowerUniforms,
   picture: Picture,
-  { live = LIVE_KIND.still, tint = new THREE.Color(1, 0.6, 0.8), ticker, car = false }: { live?: number; tint?: THREE.Color; ticker?: { row: number; y: number }; car?: boolean } = {},
+  { live = LIVE_KIND.still, tint = new THREE.Color(1, 0.6, 0.8), ticker, car = false, glass = false }: { live?: number; tint?: THREE.Color; ticker?: { row: number; y: number }; car?: boolean; glass?: boolean } = {},
 ): THREE.ShaderMaterial {
   const uniforms: Record<string, THREE.IUniform> = {
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
@@ -573,7 +577,10 @@ export function createPaintedMaterial(
   Object.assign(uniforms, CUTAWAY, LOOK);
   return new THREE.ShaderMaterial({
     uniforms,
-    defines: car ? { CAR: '' } : {},
+    defines: car ? { CAR: '' } : glass ? { GLASS: '' } : {},
+    transparent: glass,
+    depthWrite: !glass,
+    side: glass ? THREE.DoubleSide : THREE.FrontSide,
     fog: true,
     vertexShader: /* glsl */ `
       varying vec3 vWorld;
@@ -703,6 +710,13 @@ export function createPaintedMaterial(
           ivec2 from = ivec2(int(mod(cell.x + floor(uTime * 16.0), uTexels.x)), int(uTicker.x + cell.y - uTicker.y));
           glow = mix(texelFetch(uMap, from, 0).a > 0.6 ? 1.6 : 0.04, 0.5, far);
         }
+        float opacity = 1.0;
+        #ifdef GLASS
+          opacity = max(look, 0.0);
+          glow = 0.0;
+          exposed = 1.0;
+          n *= gl_FrontFacing ? 1.0 : -1.0;
+        #endif
         vec3 albedo = t.rgb * mix(vec3(1.0), vPaint, clamp(-look, 0.0, 1.0));
         #ifdef CAR
           // Clean bands: a dithered edge would cover a whole flat door in checks.
@@ -727,7 +741,7 @@ export function createPaintedMaterial(
           col += sheen * exposed;
         #endif
         col += uSky * uWet * 0.12 * (1.0 - smoothstep(0.0, 5.0, vWorld.y));
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, opacity);
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
@@ -807,12 +821,12 @@ export function createSkyMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Rising steam puffs as round points; all animation on the GPU. `rise` is how high they get, in metres, and `size` scales the puffs. */
+/** Rising steam as ragged pixel puffs (soft ones in HD-2D); all animation on the GPU. `rise` is how high they get, in metres, and `size` scales the puffs. */
 export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uScale: { value: 300 }, uRise: { value: new THREE.Vector2(rise, size) }, uColor: { value: new THREE.Color(0.7, 0.62, 0.85) } },
+    uniforms: { uTime: { value: 0 }, uScale: { value: 300 }, uRise: { value: new THREE.Vector2(rise, size) }, uColor: { value: new THREE.Color(0.7, 0.62, 0.85) }, ...LOOK },
     vertexShader: /* glsl */ `
       attribute float aPhase;
       uniform float uTime;
@@ -820,6 +834,7 @@ export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial 
       uniform vec2 uRise;
       varying float vLife;
       varying float vNear;
+      flat varying vec2 vPuff;
       void main() {
         float life = fract(uTime * 0.22 + aPhase);
         vLife = life;
@@ -831,16 +846,27 @@ export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial 
         // Capped size and a near fade so a puff never fills the screen.
         gl_PointSize = min(uScale * uRise.y * (0.6 + life * 1.6) / -mv.z, 72.0);
         vNear = smoothstep(1.5, 6.0, -mv.z);
+        // Size on screen, and which puff this is.
+        vPuff = vec2(gl_PointSize, aPhase * 91.7);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
+      uniform float uBands;
       varying float vLife;
       varying float vNear;
+      flat varying vec2 vPuff;
+      ${HASH}
       void main() {
-        float r = length(gl_PointCoord - 0.5);
-        if (r > 0.5) discard;
-        float a = (1.0 - r * 2.0) * sin(vLife * 3.14159) * 0.22 * vNear;
+        float strength = sin(vLife * 3.14159) * vNear;
+        float soft = max(1.0 - length(gl_PointCoord - 0.5) * 2.0, 0.0) * strength * 0.22;
+        // Pixel art: blocks of about three pixels, a ragged edge that eats inward as the puff fades, two flat tones.
+        float n = clamp(floor(vPuff.x / 3.0), 3.0, 20.0);
+        vec2 block = floor(gl_PointCoord * n);
+        float r = length((block + 0.5) / n - 0.5) * 2.0 + (h21(block + vPuff.y) - 0.5) * 0.42;
+        float tones = (step(r, 0.95 * strength) + step(r, 0.5 * strength)) * 0.075;
+        float a = mix(soft, tones, uBands);
+        if (a <= 0.0) discard;
         gl_FragColor = vec4(uColor, a);
       }`,
   });

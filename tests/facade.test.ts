@@ -1,6 +1,9 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createTowerMaterial } from '../src/render/materials';
 import { generateCity, type CityLayout, type Tower } from '../src/world/cityLayout';
 import { bayGrid, FACADE, FACADE_HASH_GLSL, facadeHash, pcg, seedBits, upperFloors } from '../src/world/facade';
+import { buildFacadeDetail } from '../src/world/FacadeDetail';
 import { generateFacadeDetail, isDetailed, isShop, towerFaces, type Placement, type TowerFace } from '../src/world/facadeLayout';
 
 /** Independent reference of the PCG hash in BigInt arithmetic (what GLSL's uint maths does). */
@@ -86,6 +89,25 @@ describe('generateFacadeDetail', () => {
 
   it('produces every kind of detail', () => {
     for (const [kind, list] of Object.entries(detail)) expect(list.length, kind).toBeGreaterThan(0);
+  });
+
+  it('keeps ledges hollow, so none lies across the view when the camera is inside a building', () => {
+    const scene = new THREE.Scene();
+    buildFacadeDetail(detail, createTowerMaterial().uniforms, scene);
+    const { geometry } = scene.getObjectByName('facade-ledges') as THREE.Mesh;
+    const pos = geometry.getAttribute('position');
+    const index = geometry.index!;
+    // A spot inside the building, off every diagonal. Which triangles lie over or under it?
+    const [px, pz] = [0.1, 0.03];
+    let covering = 0;
+    for (let t = 0; t < index.count; t += 3) {
+      const turns = [0, 1, 2].map(k => {
+        const [a, b] = [index.getX(t + k), index.getX(t + ((k + 1) % 3))];
+        return (pos.getX(a) - px) * (pos.getZ(b) - pz) - (pos.getX(b) - px) * (pos.getZ(a) - pz);
+      });
+      if (turns.every(v => v > 1e-6) || turns.every(v => v < -1e-6)) covering++;
+    }
+    expect(covering).toBe(0);
   });
 
   it('hangs window details only on street faces of ordinary towers', () => {

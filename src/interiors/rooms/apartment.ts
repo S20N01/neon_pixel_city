@@ -1,10 +1,10 @@
 /** HOME / 08: the courier's own place. A warm bed, a window full of rain, and the cat. */
 import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
+import { bevel, boards, books, corners, paint, panel, scuff, slips, tiles, tx } from '../../render/brushes';
 import { darker, lighter, mixHex, Picture } from '../../render/picture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { BOWL, INK, MOTH, plant, poster, solid } from '../../render/stamps';
-import { bevel, boards, books, corners, paint, panel, scuff, slips, tiles, tx } from '../roomArt';
 import type { InteriorHooks, Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 
@@ -431,6 +431,7 @@ function cat(k: RoomKit, h: InteriorHooks): void {
       figure.x = at.x;
       figure.z = at.z;
       figure.yaw = at.yaw;
+      figure.lift = mode === 'sleep' ? 0.14 : 0; // on a cushion
       figure.frame = Math.floor(t * (mode === 'walk' ? 7 : mode === 'sit' ? 2 : 1)) % 4;
     }
     pet.x = at.x;

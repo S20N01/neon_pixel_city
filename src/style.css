@@ -71,7 +71,7 @@ button.active { color: var(--void); background: var(--cyan); border-color: var(-
 #fps.hidden { display: none; }
 #visited { color: var(--cyan); font-size: 8px; }
 
-/* Title screen: the HUD stays out of the fly-over. */
+/* Title screen: the HUD stays out of the shot. */
 body.attract #hud { opacity: 0; pointer-events: none; }
 #hud { transition: opacity 0.6s; }
 
@@ -195,17 +195,21 @@ kbd {
   margin-right: 6px;
 }
 
+/* Right above the prompt, like a subtitle: what the courier is looking at stays in view. */
 #toast {
   position: absolute;
   left: 50%;
-  top: 22%;
+  bottom: 150px;
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 14px;
   text-align: center;
   font-size: 11px;
   line-height: 1.8;
   color: var(--yellow);
-  text-shadow: 2px 2px 0 #000, 0 0 12px rgba(248, 223, 91, 0.5);
+  background: rgba(9, 11, 32, 0.85);
+  box-shadow: 3px 3px 0 #000;
   opacity: 0;
   transition: opacity 0.3s;
 }
@@ -404,6 +408,7 @@ body.touch #touch-controls button {
   font-size: 16px;
 }
 body.touch #prompt { bottom: 160px; }
+body.touch #toast { top: 22%; bottom: auto; }
 #stick {
   position: absolute;
   width: 112px;
@@ -435,7 +440,8 @@ body.touch #prompt { bottom: 160px; }
   align-items: center;
   justify-content: center;
   gap: 18px;
-  padding: 16px;
+  /* A little above the middle: the pond is below. */
+  padding: 16px 16px 15vh;
   text-align: center;
   background:
     repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 4px),
@@ -444,11 +450,11 @@ body.touch #prompt { bottom: 160px; }
   z-index: 10;
 }
 #start.gone { opacity: 0; pointer-events: none; }
-/* Once the city is built, the backdrop becomes a window onto the fly-over. */
+/* Once the city is built, the backdrop becomes a window onto the plaza. */
 #start.ready {
   background:
     repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 2px, transparent 2px 4px),
-    radial-gradient(ellipse at 50% 50%, rgba(9, 11, 32, 0.72) 0%, rgba(9, 11, 32, 0.25) 60%, rgba(9, 11, 32, 0.6) 100%);
+    radial-gradient(ellipse 62% 44% at 50% 43%, rgba(9, 11, 32, 0.74) 0%, rgba(9, 11, 32, 0.58) 45%, rgba(9, 11, 32, 0.12) 100%);
 }
 #start h1 span:first-child { animation: neon-buzz 4s infinite steps(1); }
 @keyframes neon-buzz {
@@ -472,8 +478,8 @@ body.touch #prompt { bottom: 160px; }
 }
 #start h1 span:first-child { color: var(--magenta); text-shadow: 4px 4px 0 #000, 0 0 24px rgba(240, 79, 168, 0.7); }
 #start h1 span:last-child { color: var(--cyan); text-shadow: 4px 4px 0 #000, 0 0 24px rgba(66, 232, 224, 0.7); }
-#start .tag { font-size: 10px; color: var(--muted); margin: 0; line-height: 1.8; }
-#start .hint { font-size: 8px; color: var(--muted); margin: 8px 0 0; }
+#start .tag { font-size: 10px; color: var(--ink); margin: 0; line-height: 1.8; text-shadow: 2px 2px 0 #000; }
+#start .hint { font-size: 8px; color: #b9bde0; margin: 8px 0 0; text-shadow: 2px 2px 0 #000; }
 #start-status { font-size: 9px; color: var(--yellow); min-height: 1em; margin: 0; }
 .start-buttons { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; opacity: 0.25; pointer-events: none; }
 #start.ready .start-buttons { opacity: 1; pointer-events: auto; }

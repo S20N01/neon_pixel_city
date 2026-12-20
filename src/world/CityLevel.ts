@@ -14,16 +14,19 @@ import { createPaintedMaterial, createScreenMaterial, createSkyMaterial, createS
 import { asphaltTexture, pavingTexture } from '../render/pixelTextures';
 import type { SpriteAtlas } from '../render/sprites';
 import { bannerTextures, billboardTextures, neonColor, neonSignTexture, puddleTexture } from '../render/textures';
-import { createGroundMaterial, createLightPoolMaterial, MIRROR_LAYER, StreetMirror } from '../render/wetGround';
+import { createGroundMaterial, MIRROR_LAYER, StreetMirror } from '../render/wetGround';
+import { buildCityLimit } from './cityLimit';
 import { BANNER_VARIANTS, BILLBOARD_VARIANTS, generateCity, groundHeight, SIDEWALK_HEIGHT, type CityLayout, type LandmarkPlacement } from './cityLayout';
 import { DETAILED_BIT, FACADE } from './facade';
 import { buildFacadeDetail } from './FacadeDetail';
 import { generateFacadeDetail, isDetailed } from './facadeLayout';
 import { Rain } from './Rain';
 import { StreetLife } from './StreetLife';
-import { buildStreetProps } from './StreetProps';
+import { buildPlaza, type Plaza } from './plaza';
+import { buildStreetProps, type LightSource, type StreetProps } from './StreetProps';
 import { Traffic } from './Traffic';
 import { FRONT, FRONT_ROWS, paintFront, paintLantern } from './venueFronts';
+import { AWNING, venueTrim } from './venueTrim';
 
 const SCRATCH = new THREE.Color();
 /** Anything taller than this can get between the lens and the courier. */
@@ -50,6 +53,22 @@ const SKY_KEYS = [
   { t: 1.0, top: 0x0c0a2a, horizon: 0x8a3a6a, fog: 0x2a1438, lit: 0.62 },
 ];
 
+export interface CityHooks {
+  enter(id: LandmarkId): void;
+  toast(text: string): void;
+  sfx(kind: 'blip' | 'buy' | 'coin'): void;
+}
+
+const DRINKS = [
+  'ZAP LEMON. TASTES LIKE A BATTERY, IN A GOOD WAY.',
+  'HOT CORN SOUP, IN A CAN. THE NIGHT IMPROVES.',
+  'MELON SODA. YOUR TONGUE IS GREEN NOW.',
+  'IT GAVE YOU TWO. NOBODY SAW.',
+  'BLACK COFFEE. IT LOOKS BACK AT YOU.',
+];
+const WISHES = ['ONE COIN, ONE WISH. THE KOI ARE CONSIDERING IT.', 'THE KOI REMEMBER YOU. THAT WAS YOUR LUNCH MONEY.', 'A THIRD COIN. NOW IT IS A SAVINGS PLAN.'];
+const TIMETABLE = ['NIGHT BUS 7. EVERY 20 MINUTES, OR SO, OR NOT.', 'THE LAST BUS LEFT AT 23:58. THE NEXT LAST BUS IS DUE.', 'SOMEBODY DREW A CAT OVER THE ROUTE MAP.'];
+
 export class CityLevel implements Level {
   readonly id = 'city';
   readonly name = 'STREET LEVEL';
@@ -68,7 +87,7 @@ export class CityLevel implements Level {
   private wet = 0;
   private readonly traffic: Traffic;
   readonly street: StreetLife;
-  private readonly props: { update(time: number, rain: number): void };
+  private readonly props: StreetProps;
   private readonly steamMat = createSteamMaterial();
   private readonly hemi = new THREE.HemisphereLight(0x6a4a9a, 0x0a0a18, 0.9);
   /** The street as the wet ground reflects it. */
@@ -80,16 +99,16 @@ export class CityLevel implements Level {
   private readonly billboardMats: THREE.MeshBasicMaterial[] = [];
   /**
    * Many potential light sources, few real lights: a fixed pool of PointLights
-   * is reassigned to the sources nearest the player. Constant light count means
+   * is reassigned to the sources that reach the player best. Constant light count means
    * no shader recompiles and a fixed per-pixel lighting cost on weak GPUs.
    */
-  private readonly lightSources: { pos: THREE.Vector3; color: number; intensity: number; distance: number }[] = [];
+  private readonly lightSources: LightSource[] = [];
   private readonly lightPool: THREE.PointLight[] = [];
   private lightTimer = 0;
   /** Landmark position by id, for the HUD compass/minimap. */
   readonly landmarkDoors = new Map<LandmarkId, { id: LandmarkId; x: number; z: number; color: number; name: string }>();
 
-  constructor(onEnter: (id: LandmarkId) => void, environment: THREE.Texture, sprites: { characters: SpriteAtlas; umbrellas: SpriteAtlas }) {
+  constructor(hooks: CityHooks, environment: THREE.Texture, sprites: { characters: SpriteAtlas; umbrellas: SpriteAtlas }) {
     this.layout = generateCity();
     const L = this.layout;
     this.spawn = L.spawn;
@@ -114,15 +133,17 @@ export class CityLevel implements Level {
     this.buildGround(puddles, grid);
     this.buildTowers();
     this.buildBillboards();
-    this.buildStreetFurniture();
-    this.buildPlaza();
-    for (const lm of L.landmarks) this.buildLandmark(lm, onEnter);
-    this.buildCityLimit();
-    this.buildStreetDetail();
+    const pond = buildPlaza(L, this.scene, this.towerMat.uniforms);
+    this.lightSources.push({ pos: new THREE.Vector3(L.plaza.x, 4, L.plaza.z), color: NEON.cyan, intensity: 26, distance: 24 });
+    for (const lm of L.landmarks) this.buildLandmark(lm, id => hooks.enter(id));
+    this.animated.push(buildCityLimit(L.bounds, this.scene));
+    this.buildSteam();
     this.buildBanners();
     const trim = buildFacadeDetail(generateFacadeDetail(L), this.towerMat.uniforms, this.scene);
 
-    this.props = buildStreetProps(L, this.scene);
+    this.props = buildStreetProps(L, this.scene, this.towerMat.uniforms);
+    this.lightSources.push(...this.props.lights);
+    this.addPastimes(hooks, pond);
 
     for (let i = 0; i < POOL_LIGHTS; i++) {
       const l = new THREE.PointLight(0xffffff, 0, 20, 1.7);
@@ -181,7 +202,9 @@ export class CityLevel implements Level {
     this.lightTimer -= dt;
     if (this.lightTimer > 0) return;
     this.lightTimer = 0.25;
-    const nearest = [...this.lightSources].sort((a, b) => a.pos.distanceToSquared(p) - b.pos.distanceToSquared(p));
+    // Relative to its reach: a shop sign down the street beats a vending machine that is nearer but too weak.
+    const far = (s: LightSource): number => s.pos.distanceTo(p) / s.distance;
+    const nearest = [...this.lightSources].sort((a, b) => far(a) - far(b));
     // The same lights tint the facades (the tower shader evaluates them itself).
     const u = this.towerMat.uniforms;
     this.lightPool.forEach((l, i) => {
@@ -359,84 +382,6 @@ export class CityLevel implements Level {
     );
   }
 
-  private buildStreetFurniture(): void {
-    const L = this.layout;
-    const pole = new THREE.MeshStandardMaterial({ color: 0x2b2e52, roughness: 0.5, metalness: 0.6 });
-    // A dark housing with a glowing lens on its underside only: from the high
-    // diorama camera you see the fixture, from the street you see the light.
-    const lens = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc86b).multiplyScalar(2.4) });
-    this.scene.add(
-      instanced(new THREE.BoxGeometry(0.16, 5.6, 0.16).translate(0, 2.8, 0), pole, L.lamps, (l, o) => {
-        o.position.set(l.x, 0, l.z);
-      }),
-      instanced(new THREE.BoxGeometry(0.34, 0.16, 1.6).translate(0, 5.52, -0.7), pole, L.lamps, (l, o) => {
-        o.position.set(l.x, 0, l.z);
-        o.rotation.y = l.rotY;
-      }),
-      instanced(new THREE.PlaneGeometry(0.24, 1.3).rotateX(Math.PI / 2).translate(0, 5.43, -0.8), lens, L.lamps, (l, o) => {
-        o.position.set(l.x, 0, l.z);
-        o.rotation.y = l.rotY;
-      }),
-    );
-    // Light pools on the ground under each lamp (additive, no real lights).
-    const pool = createLightPoolMaterial(new THREE.Color(0xffb060).multiplyScalar(0.3));
-    this.scene.add(
-      instanced(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2), pool, L.lamps, (l, o) => {
-        o.position.set(l.x, 0.19, l.z);
-        o.rotation.y = l.rotY;
-        o.translateZ(-1.4);
-      }),
-    );
-
-    // Vending machines: dark body + glowing front panel.
-    const body = new THREE.MeshStandardMaterial({ color: 0x23264a, roughness: 0.5 });
-    const front = new THREE.MeshBasicMaterial();
-    this.scene.add(
-      instanced(new THREE.BoxGeometry(1.1, 2, 0.8).translate(0, 1, 0), body, L.vending, (v, o) => {
-        o.position.set(v.x, 0.16, v.z);
-        o.rotation.y = v.rotY;
-      }),
-      instanced(new THREE.PlaneGeometry(0.9, 1.5).translate(0, 1.1, 0.41).rotateY(Math.PI), front, L.vending, (v, o) => {
-        o.position.set(v.x, 0.16, v.z);
-        o.rotation.y = v.rotY;
-        return neonColor(v.tint, 2.2);
-      }),
-    );
-  }
-
-  private buildPlaza(): void {
-    const { x, z } = this.layout.plaza;
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 1, 8), new THREE.MeshStandardMaterial({ color: 0x23264a, roughness: 0.4, metalness: 0.5 }));
-    base.position.y = 0.5;
-    const ringMat = new THREE.MeshBasicMaterial({ color: neonColor('cyan', 3) });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.06, 4, 32).rotateX(Math.PI / 2), ringMat);
-    ring.position.y = 1.02;
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.6, 2.6, 14, 16, 1, true),
-      new THREE.MeshBasicMaterial({ color: neonColor('cyan', 0.1), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    );
-    beam.position.y = 8;
-    const holo = new THREE.Mesh(new THREE.IcosahedronGeometry(2.2, 1), new THREE.MeshBasicMaterial({ color: neonColor('magenta', 2.5), wireframe: true }));
-    holo.position.y = 6;
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 0), createScreenMaterial(neonColor('cyan', 1), 2));
-    core.position.y = 6;
-    const orbit = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.05, 4, 48), new THREE.MeshBasicMaterial({ color: neonColor('yellow', 3) }));
-    orbit.position.y = 6;
-    this.lightSources.push({ pos: new THREE.Vector3(x, 4, z), color: NEON.cyan, intensity: 26, distance: 24 });
-    g.add(base, ring, beam, holo, core, orbit);
-    this.scene.add(g);
-    const coreMat = core.material as THREE.ShaderMaterial;
-    this.animated.push(t => {
-      holo.rotation.set(t * 0.3, t * 0.5, 0);
-      core.rotation.set(-t * 0.8, t * 0.6, 0);
-      orbit.rotation.set(Math.PI / 2 + Math.sin(t * 0.7) * 0.5, t * 0.9, 0);
-      holo.position.y = core.position.y = 6 + Math.sin(t * 1.2) * 0.3;
-      coreMat.uniforms.uTime!.value = t;
-    });
-  }
-
   private buildLandmark(lm: LandmarkPlacement, onEnter: (id: LandmarkId) => void): void {
     const def = LANDMARKS.find(d => d.id === lm.def.id)!;
     const color = NEON[def.color];
@@ -461,23 +406,13 @@ export class CityLevel implements Level {
     );
     sign.position.set(0, Math.min(lm.h - 1.5, 6.6), faceZ - 0.35);
     sign.rotation.y = Math.PI;
-    const signBack = new THREE.Mesh(new THREE.BoxGeometry(along * 0.9, along * 0.9 * 0.25, 0.25), new THREE.MeshStandardMaterial({ color: 0x0b0d22, roughness: 0.5 }));
-    signBack.position.set(0, sign.position.y, faceZ - 0.15);
 
-    // Awning and glowing door frame.
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(along * 0.6, 0.18, 2.2), new THREE.MeshStandardMaterial({ color, roughness: 0.6, emissive: color, emissiveIntensity: 0.08 }));
-    awning.position.set(0, 3.5, faceZ - 1.1);
-    const awningEdge = new THREE.Mesh(new THREE.BoxGeometry(along * 0.6, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: neonColor(def.color, 3) }));
-    awningEdge.position.set(0, 3.42, faceZ - 2.2);
-    const frameMat = new THREE.MeshBasicMaterial({ color: neonColor(def.color, 3) });
+    // Board, awning and door frame.
+    const trim = venueTrim(def.id, color, { w: along * 0.9, h: along * 0.9 * 0.25, y: sign.position.y });
+    const body = new THREE.Mesh(trim.geometry, createPaintedMaterial(this.towerMat.uniforms, trim.skin, { tint: neonColor(def.color) }));
+    body.position.z = faceZ;
     const front = this.buildFront(def.id, neonColor(def.color));
     front.position.z = faceZ - 0.04;
-    const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 3.2, 0.15), frameMat);
-    jambL.position.set(-1.3, 1.6, faceZ - 0.08);
-    const jambR = jambL.clone();
-    jambR.position.x = 1.3;
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.15, 0.15), frameMat);
-    lintel.position.set(0, 3.2, faceZ - 0.08);
 
     // Light source in world space (served by the light pool).
     // Low and out over the sidewalk: it lights people and the wet street, not the awning roof.
@@ -488,7 +423,7 @@ export class CityLevel implements Level {
     const marker = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), new THREE.MeshBasicMaterial({ color: neonColor(def.color, 3), wireframe: true }));
     marker.position.set(0, lm.h + 5, 0);
 
-    g.add(edges, signBack, sign, awning, awningEdge, front, jambL, jambR, lintel, marker);
+    g.add(edges, body, sign, front, marker);
     this.addLandmarkFlair(def.id, g, along, depth, lm.h, faceZ);
     this.scene.add(g);
 
@@ -502,6 +437,37 @@ export class CityLevel implements Level {
 
     this.landmarkDoors.set(def.id, { id: def.id, x: lm.door.x, z: lm.door.z, color, name: def.name });
     this.interactables.push({ x: lm.door.x, z: lm.door.z, radius: 3.2, label: `ENTER ${def.name}`, use: () => onEnter(def.id) });
+  }
+
+  /** Small things to do on the way. */
+  private addPastimes({ toast, sfx }: CityHooks, pond: Plaza): void {
+    const offer = (at: { x: number; z: number; rotY: number }, label: string, sound: 'blip' | 'buy', lines: readonly string[]): void => {
+      let n = Math.abs(Math.round(at.x + at.z));
+      this.interactables.push({
+        x: at.x - Math.sin(at.rotY) * 0.9,
+        z: at.z - Math.cos(at.rotY) * 0.9,
+        radius: 1.5,
+        label,
+        use: () => {
+          sfx(sound);
+          toast(lines[n++ % lines.length]!);
+        },
+      });
+    };
+    let wishes = 0;
+    this.interactables.push({
+      x: this.layout.plaza.x,
+      z: this.layout.plaza.z,
+      radius: 5,
+      label: 'MAKE A WISH',
+      use: () => {
+        pond.wish();
+        sfx('coin');
+        toast(WISHES[wishes++ % WISHES.length]!);
+      },
+    });
+    for (const v of this.layout.vending) offer(v, 'BUY A DRINK', 'buy', DRINKS);
+    for (const p of this.layout.props) if (p.kind === 'shelter') offer(p, 'READ THE TIMETABLE', 'blip', TIMETABLE);
   }
 
   /** The painted ground floor: shop windows and the door. Faces −z, its bottom edge on the pavement. */
@@ -525,7 +491,7 @@ export class CityLevel implements Level {
       const shape = new THREE.LatheGeometry(belly, 10);
       for (let i = 0; i < 6; i++) {
         const m = new THREE.Mesh(shape, paper);
-        m.position.set(-along * 0.27 + (i * along * 0.54) / 5, 3.0, faceZ - 2.1);
+        m.position.set(-along * 0.27 + (i * along * 0.54) / 5, AWNING.front - AWNING.drop - 0.38, faceZ - AWNING.reach + 0.05);
         g.add(m);
         const phase = i;
         this.animated.push(t => (m.rotation.z = Math.sin(t * 1.5 + phase) * 0.12));
@@ -568,15 +534,9 @@ export class CityLevel implements Level {
     }
   }
 
-  /** Manhole covers and their steam plumes. */
-  private buildStreetDetail(): void {
+  /** Steam over the manholes. */
+  private buildSteam(): void {
     const L = this.layout;
-    const cover = new THREE.MeshStandardMaterial({ color: 0x2a2c40, roughness: 0.35, metalness: 0.8 });
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.6, 0.25) });
-    this.scene.add(
-      instanced(new THREE.CylinderGeometry(0.75, 0.75, 0.04, 12), cover, L.vents, (v, o) => void o.position.set(v.x, 0.02, v.z)),
-      instanced(new THREE.TorusGeometry(0.78, 0.04, 3, 16).rotateX(Math.PI / 2), glow, L.vents, (v, o) => void o.position.set(v.x, 0.03, v.z)),
-    );
     const perVent = 26;
     const pos = new Float32Array(L.vents.length * perVent * 3);
     const phase = new Float32Array(L.vents.length * perVent);
@@ -621,30 +581,5 @@ export class CityLevel implements Level {
         o.rotation.y = b.rotY;
       }),
     );
-  }
-
-  private buildCityLimit(): void {
-    const b = this.layout.bounds;
-    const w = b.maxX - b.minX;
-    const mat = new THREE.MeshBasicMaterial({
-      color: neonColor('magenta', 0.7),
-      transparent: true,
-      opacity: 0.35,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const sides = [
-      { x: 0, z: b.minZ, r: 0 },
-      { x: 0, z: b.maxZ, r: 0 },
-      { x: b.minX, z: 0, r: Math.PI / 2 },
-      { x: b.maxX, z: 0, r: Math.PI / 2 },
-    ];
-    for (const s of sides) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.2).translate(0, 1.1, 0), mat);
-      m.position.set(s.x, 0, s.z);
-      m.rotation.y = s.r;
-      this.scene.add(m);
-    }
   }
 }

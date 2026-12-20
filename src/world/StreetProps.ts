@@ -1,80 +1,125 @@
 /**
- * Street props from the layout: hydrants, bins, benches, bus shelters,
- * overhead cables with lanterns, and soft volumetric light cones under the
- * street lamps. Each prop kind is one vertex-coloured instanced mesh.
+ * Draws everything that stands on the pavements (see streetModels.ts): one
+ * instanced mesh per kind of thing, one for all their shadows and one for all
+ * the light they throw on the ground. Also the manhole covers, the cables
+ * overhead with their lanterns, and the light cones under the street lamps.
  */
 import * as THREE from 'three';
 import { NEON } from '../config';
-import { coloredBox, instanced, merge } from '../render/geometry';
+import { instanced } from '../render/geometry';
+import { createPaintedMaterial, pictureTexture, type TowerUniforms } from '../render/materials';
+import type { Model } from '../render/Modeller';
+import { createLightPoolMaterial, createShadowMaterial } from '../render/wetGround';
 import { SIDEWALK_HEIGHT, type CityLayout, type Prop } from './cityLayout';
+import { benchModel, binModel, coverPicture, hydrantModel, LAMP, lampModel, paperLantern, shelterGlass, shelterModel, vendingModel } from './streetModels';
 
-/** Local frame: the prop faces -z (toward the road). */
-function propGeometry(kind: Prop['kind']): THREE.BufferGeometry {
-  switch (kind) {
-    case 'hydrant':
-      return merge([
-        coloredBox(0.36, 0.08, 0.36, 0, 0.04, 0, 0x5a1a2a),
-        coloredBox(0.26, 0.52, 0.26, 0, 0.34, 0, 0xc8303e),
-        coloredBox(0.44, 0.1, 0.12, 0, 0.42, 0, 0xa82838),
-        coloredBox(0.3, 0.08, 0.3, 0, 0.64, 0, 0xf0c040),
-        coloredBox(0.12, 0.08, 0.12, 0, 0.72, 0, 0xf0c040),
-      ]);
-    case 'bin':
-      return merge([
-        coloredBox(0.5, 0.78, 0.46, 0, 0.39, 0, 0x2a5a52),
-        coloredBox(0.56, 0.08, 0.52, 0, 0.82, 0, 0x1c3a36),
-        coloredBox(0.3, 0.05, 0.02, 0, 0.6, -0.24, 0x8ad8c0),
-      ]);
-    case 'bench':
-      return merge([
-        coloredBox(1.6, 0.07, 0.44, 0, 0.45, 0, 0x7a5040),
-        coloredBox(1.6, 0.36, 0.06, 0, 0.74, 0.2, 0x7a5040),
-        coloredBox(0.07, 0.45, 0.4, -0.7, 0.22, 0, 0x2a2d40),
-        coloredBox(0.07, 0.45, 0.4, 0.7, 0.22, 0, 0x2a2d40),
-      ]);
-    case 'shelter':
-      return merge([
-        coloredBox(3.3, 0.1, 1.6, 0, 2.5, 0.15, 0x2a2d44),
-        coloredBox(3.1, 2.15, 0.05, 0, 1.2, 0.85, 0x34466a),
-        coloredBox(0.08, 2.5, 0.08, -1.55, 1.25, 0.85, 0x1c1e30),
-        coloredBox(0.08, 2.5, 0.08, 1.55, 1.25, 0.85, 0x1c1e30),
-        coloredBox(0.08, 2.5, 0.08, -1.55, 1.25, -0.5, 0x1c1e30),
-        coloredBox(0.08, 2.5, 0.08, 1.55, 1.25, -0.5, 0x1c1e30),
-        coloredBox(2.0, 0.07, 0.38, 0, 0.45, 0.6, 0x7a5040),
-      ]);
-  }
+/** Something that faces −z, turned by `rotY`. */
+interface Spot {
+  x: number;
+  z: number;
+  rotY: number;
 }
 
-export function buildStreetProps(layout: CityLayout, scene: THREE.Scene): { update(time: number, rain: number): void } {
-  const lambert = new THREE.MeshLambertMaterial({ vertexColors: true });
-  for (const kind of ['hydrant', 'bin', 'bench', 'shelter'] as const) {
-    const items = layout.props.filter(p => p.kind === kind);
-    if (!items.length) continue;
-    scene.add(
-      instanced(propGeometry(kind), lambert, items, (p, o) => {
-        o.position.set(p.x, SIDEWALK_HEIGHT, p.z);
-        o.rotation.y = p.rotY;
-      }),
-    );
-  }
+/** A light that may fall on people and walls when the courier is near (see CityLevel.assignLights). */
+export interface LightSource {
+  pos: THREE.Vector3;
+  color: number;
+  intensity: number;
+  distance: number;
+}
 
-  // Shelter ad panels and roof edge glow.
-  const shelters = layout.props.filter(p => p.kind === 'shelter');
-  const adColors = [NEON.cyan, NEON.magenta, NEON.yellow, NEON.purple];
+export interface StreetProps {
+  lights: LightSource[];
+  update(time: number, rain: number): void;
+}
+
+/** A rectangle on the ground around a spot: its size, and how far it reaches out in front. */
+interface Patch extends Spot {
+  w: number;
+  d: number;
+  ahead: number;
+  color?: THREE.Color;
+}
+
+const stand = (o: THREE.Object3D, p: Spot): void => {
+  o.position.set(p.x, SIDEWALK_HEIGHT, p.z);
+  o.rotation.y = p.rotY;
+};
+
+/** One quad per patch, lying on the pavement. */
+function lay(patches: readonly Patch[], y: number, material: THREE.Material, order: number): THREE.InstancedMesh {
+  const mesh = instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, patches, (p, o) => {
+    stand(o, p);
+    o.position.y += y;
+    o.translateZ(-p.ahead);
+    o.scale.set(p.w, 1, p.d);
+    return p.color;
+  });
+  mesh.renderOrder = order;
+  return mesh;
+}
+
+export function buildStreetProps(layout: CityLayout, scene: THREE.Scene, tower: TowerUniforms): StreetProps {
+  const of = (kind: Prop['kind']): Prop[] => layout.props.filter(p => p.kind === kind);
+  const [hydrants, bins, benches, shelters] = [of('hydrant'), of('bin'), of('bench'), of('shelter')];
+
+  const put = (model: Model, spots: readonly Spot[], glass = false): void => {
+    const mesh = instanced(model.geometry, createPaintedMaterial(tower, model.skin, { glass }), spots, (p, o) => stand(o, p));
+    if (glass) mesh.renderOrder = 4;
+    scene.add(mesh);
+  };
+  put(lampModel(), layout.lamps);
+  put(hydrantModel(), hydrants);
+  put(binModel(), bins);
+  put(benchModel(), benches);
+  put(shelterModel(), shelters);
+  put(shelterGlass(), shelters, true);
+  const vending = vendingModel();
   scene.add(
-    instanced(new THREE.BoxGeometry(0.06, 1.6, 1.1).translate(1.55, 1.25, 0.2), new THREE.MeshBasicMaterial(), shelters, (p, o, i) => {
-      o.position.set(p.x, SIDEWALK_HEIGHT, p.z);
-      o.rotation.y = p.rotY;
-      return new THREE.Color(adColors[i % adColors.length]!).multiplyScalar(1.6);
-    }),
-    instanced(new THREE.BoxGeometry(3.3, 0.05, 0.05).translate(0, 2.44, -0.65), new THREE.MeshBasicMaterial({ color: new THREE.Color(NEON.cyan).multiplyScalar(2.2) }), shelters, (p, o) => {
-      o.position.set(p.x, SIDEWALK_HEIGHT, p.z);
-      o.rotation.y = p.rotY;
+    instanced(vending.geometry, createPaintedMaterial(tower, vending.skin), layout.vending, (v, o) => {
+      stand(o, v);
+      return new THREE.Color(NEON[v.tint]);
     }),
   );
 
+  const patch = (spots: readonly Spot[], w: number, d: number, ahead: number, color?: THREE.Color): Patch[] => spots.map(({ x, z, rotY }) => ({ x, z, rotY, w, d, ahead, color }));
+  scene.add(
+    lay(
+      [...patch(layout.lamps, 0.75, 0.75, 0), ...patch(hydrants, 0.85, 0.85, 0), ...patch(bins, 1.25, 0.85, 0), ...patch(benches, 2.1, 0.95, 0), ...patch(shelters, 4.1, 1.5, 0), ...patch(layout.vending, 2.8, 1.15, 0)],
+      0.03,
+      createShadowMaterial(),
+      1,
+    ),
+    lay(
+      [
+        ...patch(layout.lamps, 7, 7, 1.4, new THREE.Color(0xffb060).multiplyScalar(0.3)),
+        ...patch(benches, 2.6, 1.5, 0.35, new THREE.Color(NEON.cyan).multiplyScalar(0.28)),
+        ...patch(shelters, 5, 3.2, 0.2, new THREE.Color(0xbfe0ff).multiplyScalar(0.34)),
+        ...layout.vending.map(({ x, z, rotY, tint }) => ({ x, z, rotY, w: 4, d: 3.4, ahead: 1.2, color: new THREE.Color(NEON[tint]).lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.42) })),
+      ],
+      0.04,
+      createLightPoolMaterial(new THREE.Color(1, 1, 1)),
+      2,
+    ),
+  );
+
+  const shining = (p: Spot, y: number, ahead: number, color: number, intensity: number, distance: number): LightSource => ({
+    pos: new THREE.Vector3(p.x - Math.sin(p.rotY) * ahead, y, p.z - Math.cos(p.rotY) * ahead),
+    color,
+    intensity,
+    distance,
+  });
+  const lights = [
+    ...layout.vending.map(v => shining(v, 1.7, 1.1, new THREE.Color(NEON[v.tint]).lerp(new THREE.Color(0xffffff), 0.4).getHex(), 8, 7)),
+    ...shelters.map(p => shining(p, 2.3, 0.3, 0xcfe6ff, 8, 7)),
+  ];
+
+  // Manhole covers, with something warm going on below.
+  scene.add(instanced(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), createPaintedMaterial(tower, coverPicture()), layout.vents, (v, o) => void o.position.set(v.x, 0.03, v.z)));
+
   buildCables(layout, scene);
-  return buildLampCones(layout, scene);
+  const cones = buildLampCones(layout, scene);
+  return { lights, update: (time, rain) => cones.update(time, rain) };
 }
 
 /** Sagging cables between facing facades; some carry a string of glowing lanterns. */
@@ -92,10 +137,10 @@ function buildCables(layout: CityLayout, scene: THREE.Scene): void {
     if (!c.lanterns) continue;
     const len = Math.hypot(c.bx - c.ax, c.bz - c.az);
     const n = Math.max(2, Math.floor(len / 1.7));
-    const col = new THREE.Color(NEON[c.tint]).multiplyScalar(2.4);
+    const col = new THREE.Color(NEON[c.tint]).multiplyScalar(1.9);
     for (let k = 1; k < n; k++) {
       const [x, y, z] = at(k / n);
-      lanterns.push({ x, y: y - 0.32, z, c: col });
+      lanterns.push({ x, y: y - 0.3, z, c: col });
     }
   }
   const geo = new THREE.BufferGeometry();
@@ -103,8 +148,9 @@ function buildCables(layout: CityLayout, scene: THREE.Scene): void {
   const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x0b0a16 }));
   lines.matrixAutoUpdate = false;
   scene.add(lines);
+  const paper = paperLantern();
   scene.add(
-    instanced(new THREE.BoxGeometry(0.26, 0.36, 0.26), new THREE.MeshBasicMaterial(), lanterns, (l, o) => {
+    instanced(paper.geometry, new THREE.MeshBasicMaterial({ map: pictureTexture(paper.skin) }), lanterns, (l, o) => {
       o.position.set(l.x, l.y, l.z);
       return l.c;
     }),
@@ -116,7 +162,7 @@ function buildCables(layout: CityLayout, scene: THREE.Scene): void {
  * middle of the cone, and denser when rain fills the air.
  */
 function buildLampCones(layout: CityLayout, scene: THREE.Scene): { update(time: number, rain: number): void } {
-  const H = 5.2;
+  const H = LAMP.y - 0.05;
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -158,7 +204,7 @@ function buildLampCones(layout: CityLayout, scene: THREE.Scene): { update(time: 
   const mesh = instanced(geo, material, layout.lamps, (l, o) => {
     o.position.set(l.x, 0.2, l.z);
     o.rotation.y = l.rotY;
-    o.translateZ(-1.1);
+    o.translateZ(-LAMP.reach);
   });
   mesh.renderOrder = 3;
   scene.add(mesh);

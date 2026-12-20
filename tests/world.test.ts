@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../src/core/Collision';
 import { Rng } from '../src/core/rng';
-import { generateCity, groundHeight, SIDEWALK_HEIGHT } from '../src/world/cityLayout';
+import { generateCity, groundHeight, LOOP_SIDE, loopPoint, SIDEWALK_HEIGHT } from '../src/world/cityLayout';
 import { LANDMARKS, PLAYER } from '../src/config';
 
 const worldFor = (layout = generateCity()): CollisionWorld => {
@@ -102,6 +102,45 @@ describe('generateCity', () => {
       expect(layout.blocks.some(b => v.x > b.minX && v.x < b.maxX && v.z > b.minZ && v.z < b.maxZ)).toBe(false);
     }
     for (const b of layout.banners) expect(b.y - b.h / 2).toBeGreaterThan(2.5);
+  });
+});
+
+describe('street furniture', () => {
+  const layout = generateCity();
+  const world = worldFor(layout);
+  const of = (kind: string) => layout.props.filter(p => p.kind === kind);
+
+  it('finds room for every kind of it', () => {
+    // Placement skips crowded spots, so a kind can vanish without a word.
+    expect(of('hydrant').length).toBeGreaterThan(15);
+    expect(of('bin').length).toBeGreaterThan(30);
+    expect(of('shelter').length).toBeGreaterThan(5);
+    expect(of('bench').length).toBe(8);
+    expect(layout.vending.length).toBeGreaterThan(10);
+  });
+
+  it('stands clear of lamps and of each other', () => {
+    const things = [...layout.lamps.map(l => ({ x: l.x, z: l.z, r: 0.2 })), ...layout.props.map(p => ({ x: p.x, z: p.z, r: p.kind === 'shelter' ? 1.9 : 0.4 }))];
+    let touching = 0;
+    things.forEach((a, i) => {
+      for (const b of things.slice(i + 1)) if (Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r) touching++;
+    });
+    expect(touching).toBe(0);
+  });
+
+  it('never blocks the line people walk on', () => {
+    let blocked = 0;
+    for (const b of layout.blocks) {
+      for (let s = 0; s < LOOP_SIDE * 4; s += 0.25) {
+        const [x, z, tx, tz] = loopPoint(b, s);
+        for (const lane of [-0.45, 0, 0.45]) if (world.pointBlocked(x + tz * lane, z - tx * lane)) blocked++;
+      }
+    }
+    expect(blocked).toBe(0);
+  });
+
+  it('lets you stand inside a bus shelter', () => {
+    for (const s of of('shelter')) expect(world.pointBlocked(s.x - Math.sin(s.rotY) * 0.2, s.z - Math.cos(s.rotY) * 0.2)).toBe(false);
   });
 });
 

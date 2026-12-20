@@ -98,6 +98,7 @@ function part(geo: THREE.BufferGeometry, paint: Paint, o: PartOptions = {}): THR
   g.setAttribute('aGlow', fill(o.glow ?? 0));
   g.setAttribute('aStretch', fill(fit === 'stretch' ? 1 : 0));
   g.setAttribute('aAnchor', fill(fit === 'stretch' ? 0 : fit));
+  g.setAttribute('aRim', fill(0));
   return g;
 }
 
@@ -131,9 +132,25 @@ const METAL = 0x55537a;
 
 // ── Geometry, one per detail kind ────────────────────────────────────────
 
-/** Unit box standing on y = 0, tinted entirely by the instance colour (ledges, cornices). */
+/** How far a ledge's top and underside reach in from its edge: to just behind the wall it runs around. */
+const LEDGE_RIM = 0.22;
+
+/**
+ * A ledge running around a whole tower (fascias, belt courses, cornices),
+ * standing on y = 0 and tinted entirely by the instance colour. It is hollow:
+ * the street camera often stands inside a building, where a solid box would
+ * lie across the view like a floor.
+ */
 function ledgeGeometry(): THREE.BufferGeometry {
-  return merged([part(box(1, 1, 1, 0, 0.5, 0), WHITE, { tint: 1 })]);
+  const strip = (y: number, up: 1 | -1): THREE.BufferGeometry => {
+    // A square ring without any width; the shader pulls its inner corners in by `aRim`.
+    const r = Math.SQRT1_2;
+    const g = part(new THREE.RingGeometry(r, r, 4, 1, Math.PI / 4).rotateX((-up * Math.PI) / 2).translate(0, y, 0), WHITE, { tint: 1 });
+    const rim = g.getAttribute('aRim');
+    for (let v = 0; v < rim.count / 2; v++) rim.setX(v, LEDGE_RIM);
+    return g;
+  };
+  return merged([part(box(1, 1, 1, 0, 0.5, 0), WHITE, { tint: 1, skip: ['py', 'ny'] }), strip(1, 1), strip(0, -1)]);
 }
 
 /** Unit box standing on the roof (parapet walls). */
