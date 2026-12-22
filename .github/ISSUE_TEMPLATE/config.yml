@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Problems we already solved
+    url: https://github.com/S20N01/neon_pixel_city/blob/main/docs/problems.md
+    about: Causes and fixes for what went wrong while we built this. Yours may be in there.
+  - name: How to get or make 3D models
+    url: https://github.com/S20N01/neon_pixel_city/blob/main/docs/3d-models.md
+    about: The guide for our models, your own models and free ones.

@@ -1,0 +1,34 @@
+name: Something is broken
+description: The game, the model page, a model file or a guide has a mistake.
+labels: [bug]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where is it?
+      options:
+        - In the game
+        - On the model page
+        - In a 3D model I downloaded
+        - When I run it on my computer
+        - In the guides or the master prompt
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Tell us what you did and what you saw. You can drop a screenshot into this box.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Which browser and computer or phone?
+      placeholder: Firefox on Windows 11, laptop without a separate graphics card
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error messages
+      description: On a computer, press F12 in the browser, open "Console" and copy the red lines.
+      render: text

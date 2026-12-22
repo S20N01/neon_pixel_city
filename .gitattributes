@@ -1,0 +1,10 @@
+# The same line endings on every computer.
+* text=auto eol=lf
+
+*.glb binary
+*.png binary
+*.webp binary
+
+# Written by a command, so GitHub folds them up in pull requests.
+models/models.json linguist-generated
+package-lock.json linguist-generated

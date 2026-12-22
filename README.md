@@ -1,5 +1,9 @@
 # Neon Pixel City
 
+[![Checks](https://github.com/S20N01/neon_pixel_city/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/S20N01/neon_pixel_city/actions/workflows/ci.yml)
+[![Play it online](https://img.shields.io/badge/play-online-f04fa8)](https://neon-pixel-city.vercel.app)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-42e8e0)](LICENSE)
+
 [![The camera circles a glowing koi pond on a rainy plaza, with neon signs all around](docs/images/hero.webp)](https://neon-pixel-city.vercel.app)
 
 A small neon city in the rain that runs in your browser. You are a courier, it is night, and six places are still open. The buildings, people, cars, signs and music are all made in code.
@@ -82,6 +86,17 @@ Then open the address it prints, usually `http://localhost:5173`. The model page
 | `npm run build` | checks the types and builds the finished game into `dist/` |
 | `npm run models` | writes the 3D models into `models/` again |
 
+### What is in the folders
+
+| Folder or file | What it is |
+| --- | --- |
+| [`src`](src) | the game, and the page that shows the models |
+| [`models`](models) | the 3D models as `.glb` files |
+| [`docs`](docs) | how it works, the problems, the model guide |
+| [`prompt.md`](prompt.md) | the master prompt |
+| [`tools`](tools) | writes the models from the code |
+| [`tests`](tests) | what `npm test` runs |
+
 ## Controls
 
 | Key | Action |
@@ -98,6 +113,10 @@ Then open the address it prints, usually `http://localhost:5173`. The model page
 On a touch screen, drag on the left half to walk and on the right half to look.
 
 ![Six rooms: noodle bar, arcade, club, hacker den, corner shop, flat](docs/images/rooms.webp)
+
+## Questions and changes
+
+Are you stuck, or did you find a mistake? [Open an issue](https://github.com/S20N01/neon_pixel_city/issues/new/choose). Beginner questions are welcome. If you want to change something, read [how to contribute](.github/CONTRIBUTING.md) first.
 
 ## Licence
 
