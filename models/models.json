@@ -1,0 +1,421 @@
+[
+  {
+    "file": "courier",
+    "title": "Courier",
+    "group": "Courier",
+    "source": "src/render/CourierModel.ts",
+    "bytes": 225404,
+    "triangles": 4328,
+    "size": [
+      0.55,
+      1.72,
+      0.47
+    ],
+    "texture": [
+      72,
+      4
+    ],
+    "clips": [
+      "Idle",
+      "Jog",
+      "Sprint",
+      "Jump"
+    ]
+  },
+  {
+    "file": "umbrella",
+    "title": "Umbrella",
+    "group": "Courier",
+    "source": "src/render/CourierModel.ts",
+    "bytes": 14096,
+    "triangles": 212,
+    "size": [
+      1.09,
+      0.91,
+      1.09
+    ],
+    "texture": [
+      20,
+      4
+    ],
+    "clips": []
+  },
+  {
+    "file": "sedan",
+    "title": "Sedan",
+    "group": "Cars",
+    "source": "src/world/carModels.ts",
+    "bytes": 15368,
+    "triangles": 170,
+    "size": [
+      2.14,
+      1.47,
+      4.4
+    ],
+    "texture": [
+      134,
+      57
+    ],
+    "clips": []
+  },
+  {
+    "file": "taxi",
+    "title": "Taxi",
+    "group": "Cars",
+    "source": "src/world/carModels.ts",
+    "bytes": 16164,
+    "triangles": 180,
+    "size": [
+      2.14,
+      1.98,
+      4.4
+    ],
+    "texture": [
+      134,
+      57
+    ],
+    "clips": []
+  },
+  {
+    "file": "van",
+    "title": "Delivery van",
+    "group": "Cars",
+    "source": "src/world/carModels.ts",
+    "bytes": 14924,
+    "triangles": 164,
+    "size": [
+      2.2,
+      1.9,
+      4.4
+    ],
+    "texture": [
+      134,
+      63
+    ],
+    "clips": []
+  },
+  {
+    "file": "truck",
+    "title": "Truck",
+    "group": "Cars",
+    "source": "src/world/carModels.ts",
+    "bytes": 19352,
+    "triangles": 226,
+    "size": [
+      2.32,
+      2.64,
+      5.99
+    ],
+    "texture": [
+      181,
+      77
+    ],
+    "clips": []
+  },
+  {
+    "file": "street-lamp",
+    "title": "Street lamp",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 9068,
+    "triangles": 92,
+    "size": [
+      0.34,
+      5.37,
+      1.75
+    ],
+    "texture": [
+      64,
+      88
+    ],
+    "clips": []
+  },
+  {
+    "file": "traffic-light",
+    "title": "Traffic light",
+    "group": "Street",
+    "source": "src/world/SignalRenderer.ts",
+    "bytes": 15892,
+    "triangles": 182,
+    "size": [
+      4.2,
+      5.4,
+      0.53
+    ],
+    "texture": [
+      128,
+      100
+    ],
+    "clips": []
+  },
+  {
+    "file": "bus-stop",
+    "title": "Bus stop",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 15068,
+    "triangles": 146,
+    "size": [
+      3.8,
+      3,
+      1.26
+    ],
+    "texture": [
+      128,
+      81
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-machines",
+    "title": "Vending machines",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 6148,
+    "triangles": 42,
+    "size": [
+      2.37,
+      1.9,
+      0.72
+    ],
+    "texture": [
+      64,
+      74
+    ],
+    "clips": []
+  },
+  {
+    "file": "bench",
+    "title": "Bench",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 14500,
+    "triangles": 174,
+    "size": [
+      1.7,
+      0.92,
+      0.53
+    ],
+    "texture": [
+      64,
+      18
+    ],
+    "clips": []
+  },
+  {
+    "file": "bin",
+    "title": "Bin",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 8040,
+    "triangles": 102,
+    "size": [
+      1.13,
+      1.08,
+      0.51
+    ],
+    "texture": [
+      64,
+      24
+    ],
+    "clips": []
+  },
+  {
+    "file": "hydrant",
+    "title": "Hydrant",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 16820,
+    "triangles": 210,
+    "size": [
+      0.57,
+      0.8,
+      0.44
+    ],
+    "texture": [
+      32,
+      23
+    ],
+    "clips": []
+  },
+  {
+    "file": "lantern",
+    "title": "Paper lantern",
+    "group": "Street",
+    "source": "src/world/streetModels.ts",
+    "bytes": 8172,
+    "triangles": 86,
+    "size": [
+      0.38,
+      0.5,
+      0.38
+    ],
+    "texture": [
+      18,
+      18
+    ],
+    "clips": []
+  },
+  {
+    "file": "koi",
+    "title": "Koi",
+    "group": "Plaza",
+    "source": "src/world/plaza.ts",
+    "bytes": 8152,
+    "triangles": 178,
+    "size": [
+      1.24,
+      0.76,
+      2.62
+    ],
+    "texture": [
+      64,
+      48
+    ],
+    "clips": []
+  },
+  {
+    "file": "koi-pond",
+    "title": "Koi pond",
+    "group": "Plaza",
+    "source": "src/world/plaza.ts",
+    "bytes": 20884,
+    "triangles": 254,
+    "size": [
+      7.56,
+      0.98,
+      7.56
+    ],
+    "texture": [
+      256,
+      112
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-noodle",
+    "title": "Neon Noodles",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 62976,
+    "triangles": 710,
+    "size": [
+      20,
+      9.5,
+      5.45
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-arcade",
+    "title": "Pixel Palace",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 22372,
+    "triangles": 62,
+    "size": [
+      20,
+      9.5,
+      5.2
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-hacker",
+    "title": "Null Space",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 18172,
+    "triangles": 62,
+    "size": [
+      20,
+      9.5,
+      5.2
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-shop",
+    "title": "24/7 Mart",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 19804,
+    "triangles": 62,
+    "size": [
+      20,
+      9.5,
+      5.2
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-apartment",
+    "title": "Home / 08",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 18900,
+    "triangles": 62,
+    "size": [
+      20,
+      9.5,
+      5.2
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "shopfront-club",
+    "title": "Afterglow",
+    "group": "Shopfronts",
+    "source": "src/world/venueFronts.ts",
+    "bytes": 15328,
+    "triangles": 62,
+    "size": [
+      20,
+      9.5,
+      5.2
+    ],
+    "texture": [
+      516,
+      377
+    ],
+    "clips": []
+  },
+  {
+    "file": "phone-booth",
+    "title": "Phone booth",
+    "group": "Example",
+    "source": "tools/example.ts",
+    "bytes": 5732,
+    "triangles": 46,
+    "size": [
+      1.16,
+      3,
+      1.16
+    ],
+    "texture": [
+      64,
+      40
+    ],
+    "clips": []
+  }
+]

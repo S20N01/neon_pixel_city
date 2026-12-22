@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090b20" />
+    <meta name="description" content="The 3D models of Neon Pixel City: turn them around, look at their textures, download them as .glb files." />
+    <title>3D models · Neon Pixel City</title>
+  </head>
+  <body>
+    <canvas id="stage" tabindex="0"></canvas>
+
+    <section id="machine">
+      <header>
+        <h1>3D models</h1>
+        <p>The models of Neon Pixel City as .glb files. Pick one, turn it around, take it with you.</p>
+      </header>
+      <fieldset id="shelves">
+        <legend class="sr-only">Pick a model</legend>
+      </fieldset>
+      <footer>
+        <p>The number is how many triangles a model has.</p>
+        <nav>
+          <a href="../">Play the game</a>
+          <a href="https://github.com/S20N01/neon_pixel_city/blob/main/docs/3d-models.md">How we made them</a>
+        </nav>
+      </footer>
+    </section>
+
+    <div id="free"></div>
+
+    <section id="caption" aria-live="polite">
+      <div id="about">
+        <h2 id="name">Loading…</h2>
+        <ul id="facts"></ul>
+        <div id="clips" role="group" aria-label="Animation"></div>
+        <div id="actions" hidden>
+          <a id="download" class="button main" href="./">Download .glb</a>
+          <a id="source" class="button" href="./">Code</a>
+          <button id="wires" aria-pressed="false">Wireframe</button>
+        </div>
+      </div>
+      <figure id="wears" hidden>
+        <div>
+          <canvas id="colours" role="img" aria-label="Colour texture"></canvas>
+          <canvas id="glow" role="img" aria-label="Glow texture"></canvas>
+        </div>
+        <figcaption>Its textures: colour and glow</figcaption>
+      </figure>
+    </section>
+
+    <script type="module" src="/src/viewer/main.ts"></script>
+  </body>
+</html>

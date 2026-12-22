@@ -1,154 +1,104 @@
 # Neon Pixel City
 
-A small, rainy neon city in a pixelated-3D style: real 3D rendered at a low resolution, with one-pixel outlines, flat dithered bands of light and wet streets that mirror all of it, seen through a telephoto lens with tilt-shift blur. You play a 3D courier; the townsfolk are pixel-art sprites. Walk the streets, follow the floating diamonds, and step into six places that are open tonight.
+[![The camera circles a glowing koi pond on a rainy plaza, with neon signs all around](docs/images/hero.webp)](https://neon-pixel-city.vercel.app)
 
-Built with **three.js**, **TypeScript (strict)** and **Vite**. There are no image, model or audio files: every building, sign, fish and sound is made in code at runtime. The only file besides code is the self-hosted pixel font (12.5 kB).
+A small neon city in the rain that runs in your browser. You are a courier, it is night, and six places are still open. The buildings, people, cars, signs and music are all made in code.
 
-## Run it
+- [Play it](https://neon-pixel-city.vercel.app)
+- [Look at the 3D models](https://neon-pixel-city.vercel.app/models/) and download them
+- [Build your own city](prompt.md) with our master prompt
+
+This is also a repo to learn from. We wrote down what we used and why, and which problems we ran into, so you can build something similar with fewer detours.
+
+## What we used, and why
+
+| What | Why |
+| --- | --- |
+| [three.js](https://threejs.org/) | Our first try was a flat city seen from above, made with Phaser. We wanted real depth, and three.js draws 3D in the browser and lets us write our own shaders. |
+| Our own shaders | A shader is a small program that runs on the graphics card. Ours paint the walls, the wet road, the outlines and the rain. The skyline has about 82,000 windows, far too many to build as models. |
+| Models and pictures made in code | The download stays small, everything has the same pixel size, and there are no licences to keep track of. |
+| [TypeScript](https://www.typescriptlang.org/), strict | It finds mistakes before the game runs. If we add a shop and forget its room, the build fails. |
+| [Vite](https://vite.dev/) | It shows a change in the browser as soon as we save. For the finished game it splits the code, so the rooms can load later. |
+| Web Audio | The browser itself makes the music, the rain and the footsteps, so there are no sound files. |
+| [Vitest](https://vitest.dev/) | It checks the rules without opening a browser: traffic lights, cars, people, doors you must be able to reach. |
+| [Press Start 2P](https://fontsource.org/fonts/press-start-2p) | A pixel font. It is part of the download, so the game never asks Google for it. |
+| [Vercel](https://vercel.com/) | Puts every push to `main` online. |
+| [Claude Code](https://claude.com/claude-code) | The AI tool that wrote the code with us, step by step. |
+
+## How the look works
+
+| Plain 3D | The same moment in the game |
+| --- | --- |
+| ![The courier on a dark, empty road](docs/images/frame-1.webp) | ![The same road mirrors a noodle shop and a red neon sign](docs/images/frame-6.webp) |
+
+In between there are bigger pixels, light in flat bands, dark outlines, a road that mirrors the street, and some glow. [How it works](docs/how-it-works.md) adds them one at a time, with a picture for each, and shows where everything is in the code.
+
+## The problems we ran into
+
+| December 10 | December 20 |
+| --- | --- |
+| ![First version: a figure made of cubes in front of glowing squares](docs/images/look-1.webp) | ![Today: a painted arcade, a truck and a road full of reflections](docs/images/look-4.webp) |
+
+- It looked like Minecraft, because we had built everything from boxes. We tried flat pixel-art people next, and then the pixelated 3D you see now.
+- The neon glow turned the black night grey and made the signs unreadable. We nearly switched off its two widest blurs.
+- Every reflection we painted on the road looked fake. Now the game draws the street a second time from below, and the puddles show that picture.
+- Something dark kept covering half the screen near houses. We guessed wrong twice, then hid one thing after the other until we found it.
+- For a while the city had 0 bins and 0 bus stops, and nothing warned us. Now a test counts them.
+
+[All the problems](docs/problems.md), with causes, fixes and more pictures.
+
+## The 3D models
+
+[![Twelve of the models: courier, cars, lamps, a noodle shop, koi](docs/images/models.webp)](https://neon-pixel-city.vercel.app/models/)
+
+There are 23 of them, and you may use them in your own projects. Take them from the [model page](https://neon-pixel-city.vercel.app/models/) or the [models](models) folder. They are `.glb` files, which Blender, Godot, Unity, Unreal and three.js can read.
+
+[The model guide](docs/3d-models.md) shows how to make your own, in code or by hand, and where to find free ones.
+
+## Build your own: the master prompt
+
+[![A rainy street corner with a neon laundry, built from the prompt](docs/images/prompt-test.webp)](prompt.md)
+
+[prompt.md](prompt.md) is one long prompt for an AI coding tool. It holds our numbers, our rules and the code for the look. You change a short list at the top (the world, the weather, the player, the places) and paste it.
+
+We built the street corner above from its text to test it. Nobody has built a whole city from it yet.
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org/) 22.12 or newer.
 
 ```bash
+git clone https://github.com/S20N01/neon_pixel_city.git
+cd neon_pixel_city
 npm install
-npm run dev        # dev server
-npm test           # unit tests
-npm run build      # typecheck + production build → dist/
+npm run dev
 ```
+
+Then open the address it prints, usually `http://localhost:5173`. The model page is at `/models/`.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | runs the tests |
+| `npm run build` | checks the types and builds the finished game into `dist/` |
+| `npm run models` | writes the 3D models into `models/` again |
 
 ## Controls
 
-| Input | Action |
+| Key | Action |
 | --- | --- |
-| WASD / arrows | Walk (Shift to run) |
-| Space | Jump |
-| Mouse drag, Q / C | Look around |
-| Wheel | Zoom |
-| E / Enter | Enter a building, interact |
-| O / Esc | Options |
-| R · M · P · H | Rain · Sound · Pixel size · Help |
-| V | Switch between the pixelated-3D look and the older HD-2D look |
+| WASD or arrows | walk (hold Shift to run) |
+| Space | jump |
+| Drag the mouse, or Q and C | look around |
+| Mouse wheel | zoom |
+| E or Enter | go inside, use things |
+| O or Esc | options |
+| R, M, P, H | rain, sound, pixel size, help |
+| V | switch to the older HD-2D look and back |
 
-On touch screens, drag on the left half to walk and on the right half to look. The on-screen buttons handle interact and jump.
+On a touch screen, drag on the left half to walk and on the right half to look.
 
-**Options** opens next to the running game, so every change shows right away, and it is remembered between visits. *Look* has the art style, pixel size, outlines, neon glow, reflections, lens blur, film grain and rain. *Sound* has separate levels for music, effects and ambience. *Controls* has camera speed and inverted Y. *Screen* has the minimap, compass, FPS counter and FPS limit.
+![Six rooms: noodle bar, arcade, club, hacker den, corner shop, flat](docs/images/rooms.webp)
 
-## What's in the city
+## Licence
 
-**You**
-
-- **A courier in 3D**, built in code from rounded low-poly parts: glowing visor, neon hood rim and cuffs, a delivery backpack with a lit logo, sneakers with glowing soles. A small skeleton animates an idle, a jog, a sprint, a jump and holding an LED umbrella in the rain.
-- **Places to go.** Neon Noodles, Pixel Palace, Null Space, 24/7 Mart, Home / 08 and Afterglow each have a hand-painted front, an awning to match and a furnished room: order a bowl, insert a coin, jack in, stare into the cooler, pet the cat, drop the bass.
-- **Small things on the way.** Make a wish at the pond, buy a drink from a machine, read the timetable at a bus stop.
-- **Finding your way.** A round radar that turns with the camera, a compass with the distance to each place, and a "places found" counter.
-
-**The street**
-
-- **A koi pond** in the middle of the plaza, with holographic koi climbing a beam of light above it. It is also the title screen: the camera circles the pond, then swings down to the courier when you start.
-- **Pixel-art buildings with real depth.** A shader paints brick, panels, ribbed metal and tiles, curtains, lit rooms and flickering TVs at 16 texels per metre. On top of that sit about 9,500 modelled details: sills, planters, AC units, balconies, fire escapes, awnings, pipes, water tanks, antennas.
-- **Wet ground.** Puddles mirror the street sharply; wet asphalt and paving break the picture up. Every raindrop you see lands where you see it land: rings in puddles, small crowns on stone, nothing under your umbrella. Footsteps splash.
-- **Street furniture**: lamps, bus stops with people waiting, benches, vending machines, bins with a sack beside them, hydrants, traffic lights, lantern cables, steaming manholes.
-- **Cars** with painted skins (sedans, taxis, delivery vans, trucks), working headlights, brake lights and turning wheels. Flying ones overhead.
-- **Night cycle**: 20:00 → 05:00. The sky, the fog and the share of lit windows change with the hour.
-- **Synth soundscape** (opt-in): a pad progression, a rain bed, footsteps, and the club's beat, muffled when you hear it through the walls.
-
-**A city that follows rules**
-
-- The same seed always builds the same city: a 5×5 block grid with a skyline beyond the city limit.
-- 16 signalised intersections run green → yellow → all-red cycles, offset to form a green wave along the avenues.
-- 112 cars drive their lanes with car-following (IDM): they keep their distance, brake for yellow and red, stop for you if you step into the road and honk if you linger.
-- 175 pedestrians cross only at crosswalks, only on their walk signal, and only if the crossing fits in the green. They open umbrellas when it rains and thin out late at night.
-- Shop signs and shopfronts appear only on facades that face a street.
-
-## Architecture
-
-```
-src/
-  config.ts              all tunables: palette, city, player, cameras, title shot, render, venues
-  main.ts                boot: font load, DOM wiring, start screen
-  core/                  input, collision grid, frame limiter, saved settings, seeded random numbers
-  sim/                   PURE simulation (no three.js): signals, lane traffic, pedestrians
-  game/
-    Game.ts              frame loop, level transitions, interaction, quality scaling
-    Level.ts             contracts a level has to meet
-    Player.ts            controller; draws the 3D courier, or the sprite in HD-2D
-    CameraRig.ts         diorama orbit camera, view presets per level
-    TitleShot.ts         the orbit around the pond, and the handover to the rig
-  world/
-    cityLayout.ts        PURE layout: blocks, towers, furniture, colliders
-    facade.ts            window grid shared by the facade shader and the modelled details
-    facadeLayout.ts      PURE placement of facade and rooftop details
-    CityLevel.ts         layout → GPU geometry, night grading, light pool
-    FacadeDetail.ts      the detail models, one instanced mesh per kind
-    venueFronts.ts       the six painted shopfronts
-    venueTrim.ts         awnings, sign boards and door frames
-    plaza.ts             koi pond
-    streetModels.ts      lamps, benches, shelters, machines … as painted models
-    StreetProps.ts       places them, with their shadows and light pools
-    StreetLife.ts        drives the three sims and their renderers each frame
-    carModels.ts         car shells and their skins
-    CarRenderer.ts       cars, brake lights, headlight beams
-    SignalRenderer.ts    traffic lights and walk signals
-    Rain.ts              streaks, splashes, footstep spray
-    Traffic.ts           flying cars
-    cityLimit.ts         the fence at the edge
-  interiors/             lazy-loaded chunk
-    RoomKit.ts           the workshop rooms are built in
-    room.ts              what a venue has to provide
-    InteriorLevel.ts     a room as a playable level, with the way out
-    roomMaterials.ts     painted walls, mirror floors, screens that run tiny programs
-    rooms/               noodle, arcade, hacker, shop, apartment, club
-  render/
-    Renderer.ts          low-res target → bloom → outlines + depth of field → tone map → grade
-    picture.ts           pixel pictures: colour plus a look (paint, plain, glow, live) per texel
-    brushes.ts, stamps.ts  boards, tiles, neon lettering, shelves, people, posters
-    atlas.ts             packs pictures onto one sheet
-    Modeller.ts          boxes, turned profiles, prisms and limbs that wear pictures
-    materials.ts         facades, painted models, sky, steam, the see-through window
-    wetGround.ts         planar mirror, ground, light pools
-    CourierModel.ts      the courier
-    sprites.ts           townsfolk and umbrellas
-    SpriteBatch.ts       instanced billboards
-    geometry.ts, pixelTextures.ts, textures.ts
-  audio/AudioEngine.ts   Web Audio synthesis
-  ui/                    HUD, radar, Options menu
-tests/                   layout, street furniture, facades, pictures, models, title shot,
-                         collision, frame pacing, signals, traffic, pedestrians, radar, settings
-```
-
-### How things get their look
-
-Everything on the 16 texels per metre grid is a `Picture`: a byte array painted by code at boot. Its alpha channel says how a texel behaves, so one texture holds paint that takes the object's colour, plain surfaces, neon of any brightness and parts the shader animates. `Modeller` builds low-poly shapes whose faces wear pictures and packs them onto one sheet, which makes any thing (a vending machine, a whole room) one mesh with one texture.
-
-Light falls in a few flat bands with dithered edges. The same GLSL function lights walls, cars, street furniture and the pond, so a lamp colours all of them alike.
-
-### Performance choices
-
-- **The pixel pipeline is the optimisation.** The scene renders at about 360 rows (2× on a 720p window, 3× on 1080p, 4× on 1440p) and is upscaled with nearest-neighbour sampling. Outlines come from the depth buffer inside the existing lens pass, so they need no pass of their own.
-- **Instancing everywhere.** About 14,000 instances share 70 instanced meshes. Each crowd is one draw call; the shader picks the facing and walk frame per person.
-- **One mesh per thing.** The courier, umbrella included, is one skinned mesh. A room is about 40 draw calls.
-- **A mirror that skips what nobody sees.** The street is drawn a second time from below the road for the puddles, without the facade trim that is too fine to make out in a puddle.
-- **A light pool.** Venues, shelters and machines register light *sources*, and three real lights are handed to the ones that matter most near you. The light count never changes, so shaders never recompile.
-- **GPU rain.** 5,200 drops and their splashes run in the vertex shader from one shared formula.
-- **Lazy interiors.** The rooms are a separate chunk, fetched 2.5 s after the start. The fade holds at black if it hasn't arrived yet.
-- **Frame cap 60 FPS, floor 45 FPS.** `FrameLimiter` paces rendering on a fixed cadence whatever the monitor does. Two 2-second windows below 45 FPS make pixels chunkier; a long run at the cap brings detail back. Choosing a pixel size by hand turns this off.
-
-### Measured
-
-1280×720 window (640×360 rendered), AMD Vega 11 integrated graphics, median of 60 frames:
-
-| | Street | Title screen | Rooms |
-| --- | --- | --- | --- |
-| GPU time | 4.1–4.8 ms | 5.1 ms | 2.1–2.4 ms |
-| CPU time | 4.6–5.1 ms | 4.7 ms | 0.4–1.6 ms |
-| Draw calls (mirror included) | 152–159 | 171–187 | 41–46 |
-| Triangles (mirror included) | 424,000 | 425,000 | 12,000–18,000 |
-
-At 60 FPS a frame has 16.7 ms. Switching *Reflections* off is the quickest way to save some of it.
-
-Gzipped bundle: 96 kB game code, 148 kB three.js (cached separately), 35 kB rooms (lazy), 12.5 kB font.
-
-## Extending
-
-- **Add a venue**: add an entry to `LANDMARKS` in `config.ts` (a free block and a face), then a front in `venueFronts.ts`, an awning in `venueTrim.ts` and a room in `interiors/rooms/`. TypeScript fails the build until all of them exist.
-- **Add something to the street**: build it in `streetModels.ts`, place it in `cityLayout.ts` and draw it in `StreetProps.ts`. The tests check that it stays out of people's way.
-- **Reshape the city**: change `CITY` in `config.ts`, or the seed. The tests check that doors stay reachable, roads stay clear and towers don't overlap.
-- **Retune the look**: bloom per level (`bloom` on each `Level`), target height and colour levels in `RENDER`, lens, framing and tilt-shift in `CAMERA` and `TITLE_SHOT`, night colours in `SKY_KEYS` (`CityLevel.ts`).
-- **Add a character**: add a `Look` to `LOOKS` in `sprites.ts`. The sheet, the crowd and the sprite rows follow.
+[MIT](LICENSE). Use the code and the models for whatever you like, and keep the licence text with them. The font has its own licence, the [SIL Open Font License](https://openfontlicense.org/).

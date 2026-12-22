@@ -1,0 +1,172 @@
+/* The model viewer. Same palette, font and hard shadows as the game's menus. */
+:root {
+  --void: #090b20;
+  --deep: #11152e;
+  --frame: #34365c;
+  --ink: #e4e6f5;
+  --muted: #8a89b0;
+  --cyan: #42e8e0;
+  --magenta: #f04fa8;
+  --yellow: #f8df5b;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  display: grid;
+  grid-template: 'machine free' minmax(0, 1fr) 'machine caption' auto / 424px minmax(0, 1fr);
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--void);
+  font: 10px/1.9 'Press Start 2P', monospace;
+  -webkit-font-smoothing: none;
+}
+
+h1, h2, p, ul, figure, fieldset { margin: 0; padding: 0; border: 0; font-size: inherit; font-weight: normal; }
+a { color: var(--cyan); text-underline-offset: 4px; }
+a:hover { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+#stage:focus-visible { outline-offset: -4px; }
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: grab;
+  touch-action: none;
+}
+#stage:active { cursor: grabbing; }
+#free { grid-area: free; pointer-events: none; }
+
+/* ── The machine: all models, on lit shelves ─────── */
+#machine {
+  position: relative;
+  grid-area: machine;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  max-height: calc(100dvh - 32px);
+  margin: 16px 0 16px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--frame) transparent;
+  background: rgba(9, 11, 32, 0.95);
+  border: 2px solid var(--magenta);
+  box-shadow: 6px 6px 0 #000, 0 0 24px rgba(240, 79, 168, 0.35);
+}
+#machine header { padding: 18px 18px 12px; }
+#machine h1 {
+  margin-bottom: 10px;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--magenta);
+  text-shadow: 2px 2px 0 #000, 0 0 14px rgba(240, 79, 168, 0.9);
+}
+#machine footer { padding: 12px 18px 16px; color: var(--muted); font-size: 8px; }
+#machine nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 8px; font-size: 10px; }
+
+#shelves {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  flex: none;
+  margin: 0 12px;
+  background: var(--deep);
+  border: 2px solid var(--frame);
+}
+#shelves label { position: relative; display: block; cursor: pointer; }
+#shelves input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#shelves canvas {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto;
+  image-rendering: pixelated;
+  /* A dark outline, the way sprites get one. */
+  filter: drop-shadow(2px 0 0 #05061a) drop-shadow(-2px 0 0 #05061a) drop-shadow(0 -2px 0 #05061a);
+}
+/* The edge of the shelf, with the tag on it. */
+#shelves .tag {
+  display: block;
+  padding: 1px 0 0;
+  font-size: 8px;
+  line-height: 13px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--frame);
+  border-top: 2px solid #4d5087;
+}
+#shelves label:hover .tag { color: var(--ink); }
+#shelves label:hover canvas { translate: 0 -2px; }
+#shelves input:checked ~ .tag { color: var(--void); background: var(--cyan); border-color: var(--cyan); }
+#shelves input:checked ~ canvas { background: radial-gradient(circle at 50% 100%, rgba(66, 232, 224, 0.4), transparent 72%); }
+#shelves label:has(:focus-visible) { z-index: 1; outline: 2px solid var(--yellow); outline-offset: -2px; }
+
+/* ── What is on the turntable ────────────────────── */
+#caption {
+  position: relative;
+  grid-area: caption;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 24px 22px 32px;
+  pointer-events: none;
+}
+#caption :is(a, button) { pointer-events: auto; }
+#name { font-size: 32px; line-height: 1.3; text-shadow: 4px 4px 0 #000; }
+#facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  margin: 10px 0 14px;
+  list-style: none;
+  text-shadow: 2px 2px 0 #000;
+}
+#actions, #clips { display: flex; flex-wrap: wrap; gap: 10px; }
+#clips:not(:empty) { margin-bottom: 12px; }
+
+button, .button {
+  display: inline-block;
+  padding: 9px 12px;
+  color: var(--ink);
+  background: rgba(9, 11, 32, 0.85);
+  border: 2px solid var(--frame);
+  box-shadow: 3px 3px 0 #000;
+  font: inherit;
+  line-height: 1.3;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover, .button:hover { border-color: var(--cyan); }
+.main { color: var(--cyan); border-color: var(--cyan); }
+.main:hover, button[aria-pressed='true'] { color: var(--void); background: var(--cyan); border-color: var(--cyan); }
+
+#wears { flex: none; padding: 10px 10px 4px; background: rgba(9, 11, 32, 0.85); border: 2px solid var(--frame); box-shadow: 3px 3px 0 #000; }
+#wears div { display: flex; gap: 10px; align-items: center; justify-content: center; }
+#wears canvas { display: block; image-rendering: pixelated; }
+#wears figcaption { margin-top: 6px; font-size: 8px; color: var(--muted); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── Phones and narrow windows: the model on top ─── */
+@media (max-width: 900px) {
+  body { grid-template: 'free' minmax(0, 1fr) 'caption' auto 'machine' minmax(0, 44dvh) / minmax(0, 1fr); }
+  #machine { align-self: stretch; margin: 0 12px 12px; }
+  #machine header { padding: 14px 14px 10px; }
+  #machine header p { display: none; }
+  #caption { padding: 0 14px 14px; }
+  #wears { display: none; }
+  #name { font-size: 16px; text-shadow: 2px 2px 0 #000; }
+  #facts { gap: 0 16px; margin: 6px 0 10px; font-size: 8px; }
+}
+@media (max-width: 440px) {
+  #shelves canvas { width: 60px; height: 60px; }
+  #actions, #clips { gap: 8px; }
+  button, .button { padding: 9px 8px; font-size: 9px; }
+}

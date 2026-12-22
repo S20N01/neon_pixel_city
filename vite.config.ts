@@ -8,8 +8,11 @@ export default defineConfig({
     // three.js alone is ~600 kB; it's split into its own long-cacheable chunk.
     chunkSizeWarningLimit: 700,
     rolldownOptions: {
+      // Two pages: the game, and the model viewer at /models/.
+      input: { game: 'index.html', models: 'models/index.html' },
       output: {
-        codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three/ }] },
+        // The .glb loader is only for the viewer, so the game doesn't download it.
+        codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/](?!examples[\\/]jsm[\\/]loaders)/ }] },
       },
     },
   },

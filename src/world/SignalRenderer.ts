@@ -16,7 +16,7 @@ import type { Axis, SignalNetwork } from '../sim/signals';
 import { SIDEWALK_HEIGHT, SIGNAL_INSET } from './cityLayout';
 
 /** Lens colours, lit and not. */
-const LENS = {
+export const LENS = {
   red: [new THREE.Color(2.4, 0.1, 0.12), new THREE.Color(0.09, 0.014, 0.024)],
   yellow: [new THREE.Color(2.4, 1.4, 0.12), new THREE.Color(0.085, 0.052, 0.012)],
   green: [new THREE.Color(0.1, 2.2, 1.2), new THREE.Color(0.012, 0.07, 0.05)],
@@ -32,9 +32,9 @@ const CORNERS: { sx: number; sz: number; axis: Axis; rot: number }[] = [
 ];
 
 /** Heights above the road: the mast, the middle of the traffic light, and the two figures (stop above walk). */
-const Y = { mast: 5.4, head: 4.5, stop: 2.86, walk: 2.46 } as const;
+export const SIGNAL_Y = { mast: 5.4, head: 4.5, stop: 2.86, walk: 2.46 } as const;
 /** Half the depth of the traffic light and of the pedestrian signal. */
-const DEEP = { head: 0.17, figures: 0.19 } as const;
+export const SIGNAL_DEEP = { head: 0.17, figures: 0.19 } as const;
 
 const STAND = [
   '..##..',
@@ -58,7 +58,7 @@ const WALK = [
 ];
 
 /** What the lamps shine through, in white: a round lens, somebody standing, somebody walking. 8 texels each. */
-function lampPicture(): Picture {
+export function lampPicture(): Picture {
   const p = new Picture(24, 8);
   p.rect(0, 0, 24, 8, 0x0a0a0c);
   p.disc(3.5, 3.5, 4, 0xe6e6e6);
@@ -77,20 +77,20 @@ function lampGeometry(size: number, which: number): THREE.BufferGeometry {
 }
 
 /** Local frame: the mast at the origin, its arm along −z, the light facing −x, toward oncoming cars. */
-function mastModel(reach: number): Model {
+export function mastModel(reach: number): Model {
   const m = new Modeller();
   const STEEL = 0x4a5288;
   const CASE = 0x262b4c;
-  const wrap = paint(0.8, Y.mast, (p, w, h) => {
+  const wrap = paint(0.8, SIGNAL_Y.mast, (p, w, h) => {
     p.rect(0, 0, w, h, STEEL);
     p.rect(0, 0, w, 2, darker(STEEL, 0.5));
     for (let j = 0; j < 8; j++) for (let i = 0; i < w; i++) p.px(i, 4 + j, (i + j) % 8 < 4 ? 0xf8c63a : INK, (i + j) % 8 < 4 ? 0.2 : 0);
     p.rect(0, 13, w, 1, lighter(STEEL, 0.35));
     for (let y = 30; y < h; y += 20) p.rect(0, y, w, 1, darker(STEEL, 0.35));
   });
-  m.lathe([[0.18, 0], [0.17, 0.14], [0.12, 0.2], [0.11, 0.86], [0.08, 0.92], [0.07, Y.mast]], 0, 0, wrap, darker(STEEL, 0.4), 6);
-  m.limb([0, Y.mast - 0.5, 0], [0, Y.mast - 0.1, -0.9], 0.06, 0.05, STEEL, 5);
-  m.limb([0, Y.mast - 0.1, -0.9], [0, Y.mast - 0.04, -reach - 0.1], 0.05, 0.045, STEEL, 5);
+  m.lathe([[0.18, 0], [0.17, 0.14], [0.12, 0.2], [0.11, 0.86], [0.08, 0.92], [0.07, SIGNAL_Y.mast]], 0, 0, wrap, darker(STEEL, 0.4), 6);
+  m.limb([0, SIGNAL_Y.mast - 0.5, 0], [0, SIGNAL_Y.mast - 0.1, -0.9], 0.06, 0.05, STEEL, 5);
+  m.limb([0, SIGNAL_Y.mast - 0.1, -0.9], [0, SIGNAL_Y.mast - 0.04, -reach - 0.1], 0.05, 0.045, STEEL, 5);
 
   // The traffic light: a hood over every lens, and a board behind it with a reflective edge.
   m.place(0, -reach, 0, () => {
@@ -98,13 +98,13 @@ function mastModel(reach: number): Model {
       p.rect(0, 0, w, h, 0xf2ead0, 0.22);
       p.rect(1, 1, w - 2, h - 2, INK);
     });
-    m.box(0.06, 1.4, 0.62, 0.14, Y.head - 0.7, 0, { left: back, all: darker(CASE, 0.3) });
-    m.box(DEEP.head * 2, 1.16, 0.36, 0, Y.head - 0.58, 0, { all: CASE, top: lighter(CASE, 0.25) });
-    for (const y of [0.36, 0, -0.36]) m.box(0.16, 0.04, 0.32, -DEEP.head - 0.08, Y.head + y + 0.14, 0, { all: CASE, top: lighter(CASE, 0.35) });
+    m.box(0.06, 1.4, 0.62, 0.14, SIGNAL_Y.head - 0.7, 0, { left: back, all: darker(CASE, 0.3) });
+    m.box(SIGNAL_DEEP.head * 2, 1.16, 0.36, 0, SIGNAL_Y.head - 0.58, 0, { all: CASE, top: lighter(CASE, 0.25) });
+    for (const y of [0.36, 0, -0.36]) m.box(0.16, 0.04, 0.32, -SIGNAL_DEEP.head - 0.08, SIGNAL_Y.head + y + 0.14, 0, { all: CASE, top: lighter(CASE, 0.35) });
   });
 
   // The figures for pedestrians, and the button that may or may not be connected to anything.
-  m.box(DEEP.figures * 2, 0.92, DEEP.figures * 2, 0, Y.walk - 0.26, 0, { all: panel(DEEP.figures * 2, 0.92, CASE), top: lighter(CASE, 0.25) });
+  m.box(SIGNAL_DEEP.figures * 2, 0.92, SIGNAL_DEEP.figures * 2, 0, SIGNAL_Y.walk - 0.26, 0, { all: panel(SIGNAL_DEEP.figures * 2, 0.92, CASE), top: lighter(CASE, 0.25) });
   const button = paint(0.24, 0.34, (p, w, h) => {
     bevel(p, 0, 0, w, h, 0xf8c63a);
     p.rect(1, 1, 2, 2, 0xff5a4a, 1.2);
@@ -154,7 +154,7 @@ export class SignalRenderer {
         const z = c.z + k.sz * half;
         put(masts, this.heads.length, x, SIDEWALK_HEIGHT, z, k.rot);
         LENSES.forEach((_, i) => {
-          const at = new THREE.Vector3(-DEEP.head - 0.01, SIDEWALK_HEIGHT + Y.head + 0.36 - i * 0.36, -reach).applyAxisAngle(THREE.Object3D.DEFAULT_UP, k.rot);
+          const at = new THREE.Vector3(-SIGNAL_DEEP.head - 0.01, SIDEWALK_HEIGHT + SIGNAL_Y.head + 0.36 - i * 0.36, -reach).applyAxisAngle(THREE.Object3D.DEFAULT_UP, k.rot);
           put(this.lenses, this.heads.length * 3 + i, x + at.x, at.y, z + at.z, k.rot);
         });
         this.heads.push({ signal, axis: k.axis });
@@ -162,10 +162,10 @@ export class SignalRenderer {
         for (const axis of ['x', 'z'] as const) {
           const nx = axis === 'x' ? -k.sx : 0;
           const nz = axis === 'z' ? -k.sz : 0;
-          const d = DEEP.figures + 0.01;
+          const d = SIGNAL_DEEP.figures + 0.01;
           const turn = Math.atan2(nz, -nx);
-          put(this.stand, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + Y.stop, z + nz * d, turn);
-          put(this.walk, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + Y.walk, z + nz * d, turn);
+          put(this.stand, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + SIGNAL_Y.stop, z + nz * d, turn);
+          put(this.walk, this.peds.length, x + nx * d, SIDEWALK_HEIGHT + SIGNAL_Y.walk, z + nz * d, turn);
           this.peds.push({ signal, axis });
         }
       }

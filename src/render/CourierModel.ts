@@ -44,6 +44,8 @@ const COL = {
 } as const;
 
 const HIP_Y = 0.86;
+/** Left and right in bone names, the way Blender and other 3D programs expect them. */
+const LETTER = { [-1]: 'L', [1]: 'R' } as const;
 /** Brightest the lit body may get, as a multiple of its own colour (by luma). */
 const MAX_LIGHT = 1.35;
 /** Unlit brightness of the neon parts and of the umbrella canopy. */
@@ -140,8 +142,9 @@ class Rig {
   readonly bones: THREE.Bone[] = [];
   private readonly parts: THREE.BufferGeometry[] = [];
 
-  bone(parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Bone {
+  bone(parent: THREE.Object3D, name: string, x = 0, y = 0, z = 0): THREE.Bone {
     const b = new THREE.Bone();
+    b.name = name;
     b.position.set(x, y, z);
     parent.add(b);
     this.bones.push(b);
@@ -253,18 +256,18 @@ export class CourierModel {
   constructor() {
     this.root.name = 'courier';
     const rig = new Rig();
-    this.hips = rig.bone(this.root, 0, HIP_Y, 0);
+    this.hips = rig.bone(this.root, 'hips', 0, HIP_Y, 0);
     this.buildHips(rig);
     this.legs = [this.buildLeg(rig, -1), this.buildLeg(rig, 1)];
-    this.spine = rig.bone(this.hips, 0, 0.05, 0);
-    this.chest = rig.bone(this.spine);
+    this.spine = rig.bone(this.hips, 'spine', 0, 0.05, 0);
+    this.chest = rig.bone(this.spine, 'chest');
     this.buildChest(rig);
-    this.head = rig.bone(this.spine, 0, 0.455, 0);
+    this.head = rig.bone(this.spine, 'head', 0, 0.455, 0);
     this.buildHead(rig);
     this.arms = [this.buildArm(rig, -1), this.buildArm(rig, 1)];
     // LED umbrella in the right hand, kept upright whatever the arm does.
-    this.umbrella = rig.bone(this.arms[1].hand);
-    this.canopy = rig.bone(this.umbrella, 0, 0.6, 0);
+    this.umbrella = rig.bone(this.arms[1].hand, 'umbrella');
+    this.canopy = rig.bone(this.umbrella, 'canopy', 0, 0.6, 0);
     this.buildUmbrella(rig);
     this.umbrella.scale.setScalar(0);
     this.mesh = rig.build();
@@ -278,9 +281,9 @@ export class CourierModel {
   }
 
   private buildLeg(rig: Rig, side: -1 | 1): Leg {
-    const thigh = rig.bone(this.hips, side * 0.078, -0.04, 0);
-    const knee = rig.bone(thigh, 0, -0.37, 0);
-    const ankle = rig.bone(knee, 0, -0.36, 0);
+    const thigh = rig.bone(this.hips, `thigh_${LETTER[side]}`, side * 0.078, -0.04, 0);
+    const knee = rig.bone(thigh, `knee_${LETTER[side]}`, 0, -0.37, 0);
+    const ankle = rig.bone(knee, `ankle_${LETTER[side]}`, 0, -0.36, 0);
 
     rig.add(thigh, new THREE.CapsuleGeometry(0.07, 0.24, 3, 8).translate(0, -0.18, 0), COL.pants);
     rig.add(thigh, box(0.012, 0.3, 0.03).translate(side * 0.068, -0.19, 0), COL.stripe);
@@ -354,9 +357,9 @@ export class CourierModel {
   }
 
   private buildArm(rig: Rig, side: -1 | 1): Arm {
-    const shoulder = rig.bone(this.spine, side * 0.205, 0.385, 0);
-    const elbow = rig.bone(shoulder, 0, -0.25, 0);
-    const hand = rig.bone(elbow, 0, -0.225, 0);
+    const shoulder = rig.bone(this.spine, `shoulder_${LETTER[side]}`, side * 0.205, 0.385, 0);
+    const elbow = rig.bone(shoulder, `elbow_${LETTER[side]}`, 0, -0.25, 0);
+    const hand = rig.bone(elbow, `hand_${LETTER[side]}`, 0, -0.225, 0);
 
     rig.add(shoulder, new THREE.SphereGeometry(0.068, 8, 6).translate(0, -0.015, 0), COL.sleeve);
     rig.add(shoulder, new THREE.CapsuleGeometry(0.052, 0.17, 3, 8).translate(0, -0.12, 0), COL.sleeve);

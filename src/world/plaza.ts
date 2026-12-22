@@ -17,7 +17,7 @@ import { SIDEWALK_HEIGHT, WATER_LEVEL, type CityLayout } from './cityLayout';
 const SIDES = 16;
 
 /** The basin: a step to sit on, carved panels, and a rim with a light set into it. Its origin is the pavement. */
-function basinModel(water: number): Model {
+export function basinModel(water: number): Model {
   const m = new Modeller();
   const STONE = 0x4a5288;
   /** A band around the pond, from one [radius, height] to the next. Each of its sides wears the whole picture. */
@@ -66,7 +66,7 @@ function basinModel(water: number): Model {
  * colour: red is brightness and green the share of the second colour, so every
  * fish can bring its own two.
  */
-function koiModel(): Model {
+export function koiModel(): Model {
   const m = new Modeller();
   const rng = new Rng(88);
   const tone = (light: number, second: number): number => (Math.round(light * 255) << 16) | (Math.round(second * 255) << 8);
@@ -124,7 +124,7 @@ function koiModel(): Model {
 }
 
 /** First and second colour of each fish. */
-const KOI: readonly (readonly [number, number])[] = [
+export const KOI: readonly (readonly [number, number])[] = [
   [0xfff0e6, 0xff4a1e],
   [0x3fe6f0, 0xffffff],
   [0xffc23a, 0xff5a1e],
