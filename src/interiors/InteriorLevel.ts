@@ -14,7 +14,7 @@ import type { FrameContext, Interactable, Level } from '../game/Level';
 import { neon, tx } from '../render/brushes';
 import { darker } from '../render/picture';
 import { INK } from '../render/stamps';
-import type { StreetMirror } from '../render/wetGround';
+import type { StreetMirror } from '../render/StreetMirror';
 import type { InteriorHooks, Room } from './room';
 import { FRONT, RoomKit } from './RoomKit';
 import { apartment } from './rooms/apartment';

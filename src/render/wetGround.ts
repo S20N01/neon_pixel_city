@@ -1,11 +1,9 @@
 /**
  * The wet street.
  *
- *  - StreetMirror draws whatever stands in the street once more from below the
- *    road, with the camera mirrored in the ground. That picture has the same
- *    pixel grid as the frame itself, so reflections are as crisp as the rest.
- *  - The ground material shows it: sharp in puddles, and broken up over wet
- *    asphalt and paving, where every texel catches a different bit of light.
+ *  - The ground material shows the mirror image from StreetMirror: sharp in
+ *    puddles, and broken up over wet asphalt and paving, where every texel
+ *    catches a different bit of light.
  *  - Light pools (lamps, headlights, underglow) lie on the ground in the same
  *    flat, dithered bands as the light on the walls.
  *
@@ -13,66 +11,11 @@
  * grid, with coarser texels far away so none is ever smaller than a pixel.
  */
 import * as THREE from 'three';
-import { RENDER } from '../config';
 import { FACADE } from '../world/facade';
-import { BAYER, CITY_LIGHT_GLSL, CITY_LIGHT_UNIFORMS, HASH, LOOK, type TowerUniforms } from './materials';
-
-/** Meshes and lights on this layer show up in the wet street. Every light must, or three recompiles the shaders. */
-export const MIRROR_LAYER = 1;
-
-const size = new THREE.Vector2();
-const ahead = new THREE.Vector3();
-
-export class StreetMirror {
-  private readonly target = new THREE.WebGLRenderTarget(1, 1, {
-    type: THREE.HalfFloatType,
-    // Crisp in puddles; rough ground reads the blurred mip levels.
-    magFilter: THREE.NearestFilter,
-    minFilter: THREE.LinearMipmapLinearFilter,
-    generateMipmaps: true,
-  });
-  private readonly camera = new THREE.PerspectiveCamera();
-  readonly uniforms = {
-    uMirror: { value: this.target.texture },
-    /** World position of a point on the ground → where the mirror image shows what it reflects. */
-    uMirrorVP: { value: new THREE.Matrix4() },
-    uMirrorOn: { value: 1 },
-  };
-
-  constructor() {
-    this.camera.layers.set(MIRROR_LAYER);
-  }
-
-  set enabled(on: boolean) {
-    this.uniforms.uMirrorOn.value = on ? 1 : 0;
-  }
-
-  /** Draws the street as `view` sees it in a mirror at y = 0. Call before the frame itself. */
-  render(gl: THREE.WebGLRenderer, scene: THREE.Scene, view: THREE.PerspectiveCamera): void {
-    if (!this.uniforms.uMirrorOn.value) return;
-    gl.getDrawingBufferSize(size);
-    // One mirror pixel per frame pixel, up to the size the pixel look is made for.
-    const rows = Math.min(size.y, RENDER.targetHeight);
-    const cols = Math.max(1, Math.round((size.x * rows) / size.y));
-    if (this.target.width !== cols || this.target.height !== rows) this.target.setSize(cols, rows);
-
-    const cam = this.camera;
-    view.getWorldDirection(ahead);
-    cam.position.set(view.position.x, -view.position.y, view.position.z);
-    cam.lookAt(cam.position.x + ahead.x, cam.position.y - ahead.y, cam.position.z + ahead.z);
-    cam.near = view.near;
-    cam.far = view.far;
-    cam.projectionMatrix.copy(view.projectionMatrix);
-    cam.projectionMatrixInverse.copy(view.projectionMatrixInverse);
-    cam.updateMatrixWorld();
-    this.uniforms.uMirrorVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-
-    const before = gl.getRenderTarget();
-    gl.setRenderTarget(this.target);
-    gl.render(scene, cam);
-    gl.setRenderTarget(before);
-  }
-}
+import { CITY_LIGHT_GLSL, CITY_LIGHT_UNIFORMS, surfaceUniforms, type CityUniforms } from './cityLight';
+import { BAYER, HASH, LOOK } from './glsl';
+import { PUDDLE_GLSL } from './puddles';
+import type { StreetMirror } from './StreetMirror';
 
 const TX = FACADE.texels.toFixed(1);
 
@@ -114,36 +57,30 @@ export interface GroundOptions {
   /** Metres covered by one repeat of `map`. */
   span: number;
   tint: THREE.Color;
-  /** Where the puddles are: dark blotches, repeating every 22 m (see Rain, which puts its ripples there). */
+  /** Where the puddles are (see puddles.ts). */
   puddles: THREE.Texture;
   /** Street grid: origin, pitch, half road width, block size. */
   grid: THREE.Vector4;
   /** Pavement: kerb stones along the edge and tactile tiles at the crossings. Otherwise it is road. */
   paving?: boolean;
-  /** The courier's umbrella light: position and strength. */
+  /** The courier's umbrella light: position and strength, and its colour. */
   lamp: THREE.Vector4;
+  lampColor: THREE.Color;
 }
 
-export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror, o: GroundOptions): THREE.ShaderMaterial {
-  const uniforms: Record<string, THREE.IUniform> = {
-    ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    uMap: { value: o.map },
-    uSpan: { value: o.span },
-    uTint: { value: o.tint },
-    uPuddles: { value: o.puddles },
-    uGrid: { value: o.grid },
-    uLamp: { value: o.lamp },
-    uTime: tower.uTime,
-    uWet: tower.uWet,
-    uMoonDir: tower.uMoonDir,
-    uSky: tower.uSky,
-    uLightPos: tower.uLightPos,
-    uLightColor: tower.uLightColor,
-    uLightRange: tower.uLightRange,
-  };
-  Object.assign(uniforms, LOOK, mirror.uniforms);
+export function createGroundMaterial(city: CityUniforms, mirror: StreetMirror, o: GroundOptions): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms,
+    uniforms: {
+      ...surfaceUniforms(city),
+      ...mirror.uniforms,
+      uMap: { value: o.map },
+      uSpan: { value: o.span },
+      uTint: { value: o.tint },
+      uPuddles: { value: o.puddles },
+      uGrid: { value: o.grid },
+      uLamp: { value: o.lamp },
+      uLampColor: { value: o.lampColor },
+    },
     defines: o.paving ? { PAVING: '' } : {},
     fog: true,
     vertexShader: WORLD_VERT,
@@ -151,9 +88,10 @@ export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror,
       uniform sampler2D uMap;
       uniform float uSpan;
       uniform vec3 uTint;
-      uniform sampler2D uPuddles;
       uniform vec4 uGrid;
+      ${PUDDLE_GLSL}
       uniform vec4 uLamp;
+      uniform vec3 uLampColor;
       uniform float uTime;
       uniform float uWet;
       uniform sampler2D uMirror;
@@ -168,11 +106,12 @@ export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror,
       ${BAYER}
       ${CITY_LIGHT_GLSL}
 
-      vec3 mirrored(vec3 at, vec2 shift, float blur) {
+      /** Where the mirror image shows what a point on the ground reflects. */
+      vec2 mirrorAt(vec3 at) {
         vec4 c = uMirrorVP * vec4(at, 1.0);
-        vec3 image = textureLod(uMirror, c.xy / c.w * 0.5 + 0.5 + shift, blur).rgb;
-        return mix(uSky * 0.7, image, uMirrorOn);
+        return c.xy / c.w * 0.5 + 0.5;
       }
+      vec3 mirrored(vec2 at, float blur) { return mix(uSky * 0.7, textureLod(uMirror, at, blur).rgb, uMirrorOn); }
 
       /** Road paint at \`p\`, for texels of the given size: how much white, how much yellow. */
       vec2 paint(vec2 p, float texel) {
@@ -202,6 +141,7 @@ export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror,
         vec3 albedo = texture2D(uMap, p / uSpan).rgb * uTint;
         // How much of the mirror image the surface shows: all of it in puddles, a share on rough ground.
         float puddle = 0.0;
+        float shore = 0.0;
         float gloss = 1.0;
 
         #ifdef PAVING
@@ -227,10 +167,11 @@ export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror,
             }
           }
         #else
-          float depth = textureLod(uPuddles, vec2(centre.x + 800.0, 800.0 - centre.y) / 22.0, 0.0).g;
-          puddle = step(depth, 0.3);
+          float dry = dryness(centre);
+          puddle = step(dry, WATER_LINE);
+          shore = step(dry, WATER_LINE + 0.04) - puddle;
           // Asphalt around a puddle is soaked, dry or not.
-          albedo *= depth < 0.4 ? 0.6 : 1.0;
+          albedo *= dry < WATER_LINE + 0.1 ? 0.6 : 1.0;
           vec2 marks = paint(centre, texel);
           if (marks.x + marks.y > 0.0) {
             // Tyres have worn it thin, in patches and grain by grain.
@@ -246,26 +187,36 @@ export function createGroundMaterial(tower: TowerUniforms, mirror: StreetMirror,
         float reach = length(toLamp);
         float pool = pow(max(1.0 - reach / 5.5, 0.0), 2.0) * max(dot(n, toLamp / reach), 0.0);
         pool = mix(pool, floor(pool * 8.0 + bayer4(cell)) / 8.0, uBands * detail);
-        light += vec3(0.1, 1.0, 0.95) * pool * uLamp.w;
+        light += uLampColor * pool * uLamp.w * 1.25;
         vec3 col = albedo * light;
 
         // Water mirrors more the flatter you look across it.
         vec3 view = normalize(cameraPosition - vWorld);
         float graze = pow(1.0 - max(view.y, 0.0), 2.0);
         if (puddle > 0.5) {
-          // Rain keeps the surface moving: patches of the image slip sideways and back.
-          vec2 wave = vec2(sin(dot(cell, vec2(0.7, 1.1)) + uTime * 5.0), sin(dot(cell, vec2(1.3, -0.5)) + uTime * 4.1));
-          vec3 image = mirrored(vWorld, wave * vec2(0.0022, 0.0035) * uWet, 0.0);
-          col = mix(col * 0.5, image * vec3(0.86, 0.93, 1.05), 0.4 + 0.6 * graze);
+          // Rain keeps the surface moving: rows of pixels slip sideways and back, each as a whole, the way water is drawn by hand.
+          vec2 dot_ = 1.0 / vec2(textureSize(uMirror, 0));
+          float row = floor(gl_FragCoord.y);
+          float slip = floor((1.1 * sin(row * 0.52 + uTime * 3.3) + 0.8 * sin(row * 0.19 - uTime * 2.1)) * uWet + 0.5);
+          vec2 at = mirrorAt(vWorld) + vec2(slip, 0.0) * dot_;
+          vec3 image = mirrored(at, 0.0);
+          // Lights run: a bright pixel shows a little above and below itself too.
+          for (float k = 2.0; k < 7.0; k += 2.0) {
+            image = max(image, mirrored(at + vec2(0.0, k) * dot_, 0.0) * (0.78 - k * 0.09));
+            image = max(image, mirrored(at - vec2(0.0, k) * dot_, 0.0) * (0.78 - k * 0.09));
+          }
+          col = mix(col * 0.4 + uSky * 0.05, image * vec3(0.86, 0.93, 1.05), 0.5 + 0.5 * graze);
         } else if (gloss * uWet > 0.0) {
           // Wet but rough: each texel mirrors a blur of what is above and below, so lights smear toward the viewer.
-          vec3 at = vec3(centre.x, vWorld.y, centre.y);
+          vec2 at = mirrorAt(vec3(centre.x, vWorld.y, centre.y));
           float r = h21(cell);
           vec3 sum = vec3(0.0);
           for (int i = 0; i < 5; i++) {
             float t = (float(i) + r) * 0.2 - 0.45;
-            sum += mirrored(at, vec2(0.0, t * 0.3), 2.5) * (1.0 - abs(t) * 1.5);
+            sum += mirrored(at + vec2(0.0, t * 0.3), 2.5) * (1.0 - abs(t) * 1.5);
           }
+          // The water's edge stands a little higher, and catches more light.
+          sum *= 1.0 + 1.6 * shore;
           float grit = 0.75 + 0.5 * h21(cell + 3.1);
           col += sum * 0.32 * grit * gloss * uWet * (0.1 + 0.5 * graze);
         }

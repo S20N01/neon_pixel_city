@@ -7,7 +7,10 @@
 import * as THREE from 'three';
 import { CITY } from '../config';
 import { bevel, paint, panel } from '../render/brushes';
-import { createPaintedMaterial, dissolve, pictureTexture, type TowerUniforms } from '../render/materials';
+import type { CityUniforms } from '../render/cityLight';
+import { dissolve } from '../render/cutaway';
+import { createPaintedMaterial } from '../render/paintedMaterial';
+import { pictureTexture } from '../render/pictureTexture';
 import { Modeller, type Model } from '../render/Modeller';
 import { darker, lighter, Picture } from '../render/picture';
 import { INK, solid } from '../render/stamps';
@@ -81,6 +84,7 @@ export function mastModel(reach: number): Model {
   const m = new Modeller();
   const STEEL = 0x4a5288;
   const CASE = 0x262b4c;
+  const SHELL = 0x3d4675;
   const wrap = paint(0.8, SIGNAL_Y.mast, (p, w, h) => {
     p.rect(0, 0, w, h, STEEL);
     p.rect(0, 0, w, 2, darker(STEEL, 0.5));
@@ -98,8 +102,15 @@ export function mastModel(reach: number): Model {
       p.rect(0, 0, w, h, 0xf2ead0, 0.22);
       p.rect(1, 1, w - 2, h - 2, INK);
     });
-    m.box(0.06, 1.4, 0.62, 0.14, SIGNAL_Y.head - 0.7, 0, { left: back, all: darker(CASE, 0.3) });
-    m.box(SIGNAL_DEEP.head * 2, 1.16, 0.36, 0, SIGNAL_Y.head - 0.58, 0, { all: CASE, top: lighter(CASE, 0.25) });
+    // From behind you see three doors for changing the lamps, and one stray light that says it has power.
+    const rear = paint(0.4, 1.18, (p, w, h) => {
+      p.rect(0, 0, w, h, darker(SHELL, 0.5));
+      for (const y of [0, 6, 12]) bevel(p, 0, y, w, 6, SHELL), p.rect(1, y + 2, 1, 2, darker(SHELL, 0.6));
+      p.rect(3, 8, 2, 2, 0xf8c63a, 0.3), p.px(w - 2, h - 2, 0x42e8e0, 1.4);
+    });
+    m.box(0.06, 1.4, 0.62, 0.12, SIGNAL_Y.head - 0.7, 0, { left: back, all: darker(SHELL, 0.35) });
+    m.box(0.06, 1.18, 0.4, 0.18, SIGNAL_Y.head - 0.59, 0, { right: rear, all: SHELL });
+    m.box(SIGNAL_DEEP.head * 2 - 0.02, 1.16, 0.36, -0.01, SIGNAL_Y.head - 0.58, 0, { all: CASE, top: lighter(CASE, 0.25) });
     for (const y of [0.36, 0, -0.36]) m.box(0.16, 0.04, 0.32, -SIGNAL_DEEP.head - 0.08, SIGNAL_Y.head + y + 0.14, 0, { all: CASE, top: lighter(CASE, 0.35) });
   });
 
@@ -129,14 +140,14 @@ export class SignalRenderer {
   private readonly pedState: Int8Array;
   private time = 0;
 
-  constructor(private readonly signals: SignalNetwork, intersections: readonly { x: number; z: number }[], tower: TowerUniforms) {
+  constructor(private readonly signals: SignalNetwork, intersections: readonly { x: number; z: number }[], tower: CityUniforms) {
     const half = CITY.roadWidth / 2 + SIGNAL_INSET;
     const reach = half - LANE_OFFSET; // mast arm length to sit over the lane centre
     const n = intersections.length * CORNERS.length;
     const mast = mastModel(reach);
-    const masts = new THREE.InstancedMesh(mast.geometry, createPaintedMaterial(tower, mast.skin), n);
+    const masts = new THREE.InstancedMesh(mast.geometry, createPaintedMaterial(tower, mast.skin, { cut: 'prop' }), n);
     const lamp = new THREE.MeshBasicMaterial({ map: pictureTexture(lampPicture()) });
-    dissolve(lamp);
+    dissolve(lamp, 'prop');
     this.lenses = new THREE.InstancedMesh(lampGeometry(0.3, 0), lamp, n * 3);
     this.stand = new THREE.InstancedMesh(lampGeometry(0.36, 1), lamp, n * 2);
     this.walk = new THREE.InstancedMesh(lampGeometry(0.36, 2), lamp, n * 2);
@@ -178,6 +189,7 @@ export class SignalRenderer {
       this.group.add(m);
     }
     this.update(0);
+    for (const m of [this.lenses, this.stand, this.walk]) m.instanceColor!.setUsage(THREE.DynamicDrawUsage);
   }
 
   update(dt: number): void {

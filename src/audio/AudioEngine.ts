@@ -6,6 +6,8 @@
  *  - tiny UI / interaction sound effects
  * Nothing is created until the player opts in (browser autoplay policy).
  */
+import { CLUB_BPM } from '../config';
+
 export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'splash' | 'honk';
 
 const CHORDS = [
@@ -144,8 +146,8 @@ export class AudioEngine {
       this.setChord(this.chord, now);
       this.nextChordAt = now + 8;
     }
-    // Look-ahead scheduler for the club beat (124 bpm).
-    const spb = 60 / 124 / 2;
+    // Look-ahead scheduler for the club beat.
+    const spb = 60 / CLUB_BPM / 2;
     while (this.nextBeatAt < now + 0.15) {
       if (club > 0.01) this.scheduleBeat(this.nextBeatAt, this.beat);
       this.nextBeatAt += spb;

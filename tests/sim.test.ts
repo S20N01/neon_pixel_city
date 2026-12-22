@@ -124,6 +124,7 @@ describe('PedestrianSim', () => {
     const onRoad = (x: number, z: number): boolean => layout.roadLines.some(l => Math.abs(x - l) < half - 0.2 || Math.abs(z - l) < half - 0.2);
     const prev = new Map(sim.walkers.map(w => [w, w.mode]));
     let crossings = 0;
+    const strayed: string[] = [];
     for (let t = 0; t < 240; t += 1 / 20) {
       signals.update(1 / 20);
       sim.update(1 / 20, 1, { x: 0, z: 0 }, { x: 1e6, z: 1e6 });
@@ -132,10 +133,11 @@ describe('PedestrianSim', () => {
           crossings++;
           expect(signals.greenLeft(w.plan!.signal, w.plan!.axis)).toBeGreaterThan(CROSSING_SECONDS - 0.2);
         }
-        if (w.mode === 'walk' || w.mode === 'wait') expect(onRoad(w.x, w.z)).toBe(false);
+        if (w.mode !== 'cross' && onRoad(w.x, w.z)) strayed.push(`${w.mode} at ${w.x.toFixed(1)}, ${w.z.toFixed(1)}`);
         prev.set(w, w.mode);
       }
     }
+    expect(strayed).toEqual([]);
     expect(crossings).toBeGreaterThan(10);
   }, 30_000); // simulates minutes of foot traffic
 

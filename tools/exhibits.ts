@@ -6,20 +6,30 @@
  */
 import * as THREE from 'three';
 import { CITY, LANDMARKS, NEON, PLAYER } from '../src/config';
-import { neonAcross, paint } from '../src/render/brushes';
-import { CourierModel, type CourierState } from '../src/render/CourierModel';
+import { CourierModel } from '../src/courier/CourierModel';
+import { BREATH, standing, stepLength, type CourierState } from '../src/courier/Motion';
+import { paint } from '../src/render/brushes';
 import { Modeller, type Model } from '../src/render/Modeller';
-import { darker, GLYPH_H, lighter, LIVE, mixHex, Picture } from '../src/render/picture';
+import { darker, lighter, LIVE, mixHex, Picture } from '../src/render/picture';
 import { INK } from '../src/render/stamps';
 import { LANE_OFFSET } from '../src/sim/roadTraffic';
 import { buildCarModel, type CarKind } from '../src/world/carModels';
-import { SIDEWALK_HEIGHT, SIGNAL_INSET, WATER_LEVEL } from '../src/world/cityLayout';
+import { SIDEWALK_HEIGHT, SIGNAL_INSET, WATER_LEVEL, type VendingKind } from '../src/world/cityLayout';
+import type { ClutterKind } from '../src/world/clutterLayout';
+import { CLUTTER_MODELS } from '../src/world/clutterModels';
+import { gateModel } from '../src/world/gates';
+import { hoverCarModel, type HoverKind } from '../src/world/hoverCars';
 import { basinModel, KOI, koiModel } from '../src/world/plaza';
+import { catModel, JOINTS } from '../src/world/StreetCats';
+import { STRAYS } from '../src/world/strays';
 import { LENS, lampPicture, mastModel, SIGNAL_DEEP, SIGNAL_Y } from '../src/world/SignalRenderer';
-import { benchModel, binModel, hydrantModel, lampModel, paperLantern, shelterGlass, shelterModel, vendingModel } from '../src/world/streetModels';
+import { benchModel, binModel, hydrantModel, lampModel, paperLantern, shelterGlass, shelterModel } from '../src/world/streetModels';
+import { vendingModel } from '../src/world/vendingMachines';
 import { FRONT, paintFront, paintLantern } from '../src/world/venueFronts';
 import { AWNING, venueTrim } from '../src/world/venueTrim';
-import { bake, bakeMaterial, type BakeOptions, join, recolour, still, tidy, withPalette } from './bake';
+import { YARDS, type Thing, type ThingKind } from '../src/world/yards/layout';
+import { THINGS } from '../src/world/yards/things';
+import { bake, bakeMaterial, type BakeOptions, cutOut, dye, join, recolour, still, tidy } from './bake';
 import { phoneBoothModel } from './example';
 
 export interface Built {
@@ -31,7 +41,8 @@ export interface Exhibit {
   /** File name without the ending. */
   file: string;
   title: string;
-  group: 'Courier' | 'Cars' | 'Street' | 'Plaza' | 'Shopfronts' | 'Example';
+  /** The shelf it stands on in the viewer. Those of one shelf follow each other. */
+  group: 'Courier and cars' | 'Street and plaza' | 'Vending machines' | 'Outside the shops' | 'Beside the venues' | 'Shopfronts' | 'Example';
   /** Where the game builds it. */
   source: string;
   build(): Built;
@@ -45,6 +56,12 @@ const single = (model: Model, options: BakeOptions, turn = 0): Built => ({
   object: bake({ geometry: turn ? model.geometry.clone().rotateY(turn) : model.geometry, skin: model.skin }, options),
 });
 
+/** The same dice for the same texel, every time. */
+const random = (x: number, y: number): number => {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
 /** Faces −z in the game, +z in the file. */
 const street = (name: string, model: Model, options: Partial<BakeOptions> = {}): Built => single(model, { name, ...options }, Math.PI);
 
@@ -54,6 +71,11 @@ function car(kind: CarKind, color: number): Built {
   const { geometry, skin } = buildCarModel(kind);
   // Tail lights on, brakes off.
   return street(kind, { geometry, skin: still(skin, () => 1.5) }, { paint: color });
+}
+
+function hoverCar(name: string, kind: HoverKind): Built {
+  const { geometry, skin } = hoverCarModel(kind);
+  return single({ geometry, skin: still(skin, () => 1.5) }, { name });
 }
 
 // ── Street ──────────────────────────────────────────────────────
@@ -93,6 +115,56 @@ function lantern(): Built {
   return single({ geometry: geometry.clone().translate(0, 0.25, 0), skin: recolour(skin, (r, g, b) => [r * glow.r, g * glow.g, b * glow.b]) }, { name: 'lantern' });
 }
 
+/** What stands outside the shops already faces +z. */
+const outside = (name: string, kind: ClutterKind, options: Partial<BakeOptions> = {}): Built => {
+  const { geometry, skin } = CLUTTER_MODELS[kind]();
+  return single({ geometry, skin: still(skin, () => 1.5) }, { name, ...options });
+};
+
+/** Soot, Mikan, Mochi and the others differ in their colours only. */
+function streetCat(name: string): Built {
+  const { fur, bib, eyes } = STRAYS.find(s => s.name === name)!;
+  const cat = catModel();
+  const at = (p: THREE.Vector3): THREE.Matrix4 => new THREE.Matrix4().setPosition(p);
+  const worn = (model: Model, color: number): Model => ({ geometry: model.geometry, skin: dye(model.skin, color) });
+  return single(
+    join([
+      { model: worn(cat.body, fur) },
+      { model: worn(cat.bib, bib) },
+      { model: worn(cat.head, fur), at: at(JOINTS.neck) },
+      { model: worn(cat.tail, fur), at: at(JOINTS.rump) },
+      { model: { geometry: cat.eyes.geometry, skin: recolour(dye(cat.eyes.skin, eyes), (r, g, b) => [r, g, b], 1.3) }, at: at(JOINTS.neck.clone().add(JOINTS.eyes)) },
+    ]),
+    { name: 'street-cat' },
+  );
+}
+
+/** Steam is nothing you can pack: it stays in the game. */
+function vending(name: string, kind: VendingKind, paint: number): Built {
+  const { geometry, skin } = vendingModel(kind);
+  return street(name, { geometry, skin: still(skin, () => null) }, { paint });
+}
+
+/** One moment of what moves on the things beside the venues: snow on the televisions, a loud beat, a line of code. */
+const MOMENT: Partial<Record<ThingKind, (x: number, y: number) => number>> = {
+  screens: (x, y) => 0.1 + 0.95 * random(x, y) ** 2,
+  racks: (x, y) => (random(x, y) > 0.4 ? 1.5 : 0.07),
+  speakers: () => 1.2,
+};
+
+function yard(name: string, kind: ThingKind): Built {
+  const placed = Object.values(YARDS).flatMap(y => y.things as readonly Thing[]).find(t => t.kind === kind)!;
+  const m = new Modeller();
+  THINGS[kind](m, placed.color ?? 0xffffff);
+  const { geometry, skin } = m.model();
+  return single({ geometry, skin: still(skin, (x, y) => MOMENT[kind]?.(x, y) ?? null) }, { name });
+}
+
+function neonGate(): Built {
+  const { geometry, skin } = gateModel('cat');
+  return single({ geometry, skin: still(skin, () => 1.5) }, { name: 'neon-gate' });
+}
+
 // ── Plaza ───────────────────────────────────────────────────────
 
 /** The game's koi are holograms that bring their own two colours. This one wears the first pair, and shines a little. */
@@ -123,11 +195,6 @@ function pond(): Built {
 
 // ── Shopfronts ──────────────────────────────────────────────────
 
-const random = (x: number, y: number): number => {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return s - Math.floor(s);
-};
-
 /** One frame of what moves in each window (the game does this in createPaintedMaterial). */
 const FRAME: Partial<Record<(typeof LANDMARKS)[number]['id'], (x: number, y: number) => number>> = {
   arcade: (x, y) => (random(x, y) > 0.68 ? 1.7 : 0.28),
@@ -142,7 +209,7 @@ const FRAME: Partial<Record<(typeof LANDMARKS)[number]['id'], (x: number, y: num
 };
 
 /** A whole ground floor with its sign: 20 m wide and 3 m deep, ready to stand in a street. */
-function shopfront({ id, name, subtitle, color: key }: (typeof LANDMARKS)[number]): Built {
+function shopfront({ id, color: key }: (typeof LANDMARKS)[number]): Built {
   const color = NEON[key];
   const wall = mixHex(0x1a1c3a, color, 0.1);
   const painted = paintFront(id);
@@ -165,35 +232,30 @@ function shopfront({ id, name, subtitle, color: key }: (typeof LANDMARKS)[number
     p.rect(0, h - 3, w, 2, color, 1.8);
   });
 
-  const board = { w: 18, h: 4.5, y: 6.6 };
-  const sign = paint(16.6, 2.9, (p, w, h) => {
-    p.rect(0, 0, w, h, 0x15183a);
-    neonAcross(p, 16, name, color, 5, 1.2);
-    neonAcross(p, 16 - GLYPH_H * 2 - 3, subtitle.replace('·', '-'), mixHex(color, 0xffffff, 0.5), 2, 0.9);
-  });
   const m = new Modeller();
   m.box(20, TALL, 3, 0, 0, -1.5, { front: face, sides: side, back: darker(wall, 0.35), top: darker(wall, 0.45) });
-  m.quad([-8.3, board.y - 1.45, 0.285], [8.3, board.y - 1.45, 0.285], [8.3, board.y + 1.45, 0.285], [-8.3, board.y + 1.45, 0.285], sign);
   if (id === 'noodle') {
     const paper = paintLantern();
     const y = AWNING.front - AWNING.drop - 0.38;
     for (let i = 0; i < 6; i++) m.lathe([[0.13, y - 0.36], [0.24, y - 0.25], [0.3, y - 0.11], [0.3, y + 0.11], [0.24, y + 0.25], [0.13, y + 0.36]], -5.4 + i * 2.16, AWNING.reach - 0.05, paper, 0x1a1626);
   }
-  return single(join([{ model: m.model() }, { model: venueTrim(id, color, board), at: ABOUT_FACE }]), { name: `shopfront-${id}` });
+  const trim = venueTrim(id, color);
+  const sign = { geometry: trim.geometry, skin: still(trim.skin, () => 1.5) };
+  return single(join([{ model: m.model() }, { model: sign, at: ABOUT_FACE }]), { name: `shopfront-${id}` });
 }
 
 // ── The courier ─────────────────────────────────────────────────
 
-/** Bones of the umbrella, which is a file of its own. */
-const UMBRELLA = ['umbrella', 'canopy'];
+const UMBRELLA: readonly string[] = ['umbrella', 'canopy'];
+/** Not part of the courier's file: the umbrella has its own, and the kitten is somebody to meet in the game. */
+const APART: readonly string[] = [...UMBRELLA, 'kitten', 'tail'];
 
 /** Copies the triangles that belong to some of the courier's bones. */
 function pick(geometry: THREE.BufferGeometry, keep: (bone: number) => boolean): THREE.BufferGeometry {
   const bone = geometry.getAttribute('skinIndex');
   const corners = Array.from({ length: bone.count }, (_, i) => i).filter(i => keep(bone.getX(i)));
   const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color', 'aGlow', 'skinIndex', 'skinWeight']) {
-    const from = geometry.getAttribute(name);
+  for (const [name, from] of Object.entries(geometry.attributes)) {
     const to = new THREE.BufferAttribute(new (from.array.constructor as Float32ArrayConstructor)(corners.length * from.itemSize), from.itemSize);
     corners.forEach((i, k) => {
       for (let c = 0; c < from.itemSize; c++) to.setComponent(k, c, from.getComponent(i, c));
@@ -215,36 +277,40 @@ function pose(geometry: THREE.BufferGeometry, bones: readonly THREE.Matrix4[]): 
   return geometry;
 }
 
-const standing = (over: Partial<CourierState>): CourierState => ({ x: 0, y: 0, z: 0, yaw: 0, speed: 0, grounded: true, umbrella: 0, ...over });
+/**
+ * Runs the game's own animation and writes down where the bones are, ready for
+ * any engine. `moment` says what the courier is doing at a time; after
+ * `seconds` it starts over.
+ */
+function record(name: string, seconds: number, frames: number, moment: (t: number) => Partial<CourierState>): THREE.AnimationClip {
+  const model = new CourierModel(false);
+  const play = (frame: number): void => model.update(seconds / frames, { ...standing, ...moment((frame / frames) * seconds) });
+  // First some rounds for the springs to fall into step.
+  for (let round = Math.ceil(12 / seconds); round; round--) for (let f = 1; f <= frames; f++) play(f);
 
-/** Runs the game's own animation code and writes down where the bones are: one loop of it, ready for any engine. */
-function record(name: string, state: CourierState, seconds: number, frames: number, skip: readonly string[]): THREE.AnimationClip {
-  const model = new CourierModel();
-  // Let it ease into the pose before the loop starts.
-  for (let i = 0; i < 240; i++) model.update(1 / 60, state);
-  const bones = model.mesh.skeleton.bones.filter(b => !UMBRELLA.includes(b.name) && !skip.includes(b.name));
+  const { hips, box } = model.outfit.bone;
+  const about = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
   const times: number[] = [];
-  const turns = bones.map((): number[] => []);
-  const height: number[] = [];
-  const turned = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
+  const turns = new Map(model.outfit.bones.filter(b => !APART.includes(b.name)).map(b => [b, [] as number[]]));
+  const [hipsAt, boxAt]: [number[], number[]] = [[], []];
   for (let f = 0; f <= frames; f++) {
-    if (f) model.update(seconds / frames, state);
+    if (f) play(f);
     times.push((f / frames) * seconds);
-    bones.forEach((b, k) => turns[k]!.push(...(b.name === 'hips' ? turned.clone().multiply(b.quaternion) : b.quaternion).toArray()));
-    height.push(0, bones[0]!.position.y, 0);
+    for (const [b, list] of turns) list.push(...(b === hips ? about.clone().multiply(b.quaternion) : b.quaternion).toArray());
+    hipsAt.push(-hips.position.x, model.root.position.y + hips.position.y, -hips.position.z);
+    boxAt.push(...box.position.toArray());
   }
   return new THREE.AnimationClip(name, seconds, [
-    new THREE.VectorKeyframeTrack('hips.position', times, height),
-    ...bones.map((b, k) => new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, turns[k]!)),
+    new THREE.VectorKeyframeTrack('hips.position', times, hipsAt),
+    new THREE.VectorKeyframeTrack('box.position', times, boxAt),
+    ...[...turns].map(([b, list]) => new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, list)),
   ]);
 }
 
 /** A rigged character: one mesh, one skeleton in a relaxed stand, and the four movements of the game. */
 function courier(): Built {
-  const { mesh, root } = new CourierModel();
-  root.updateMatrixWorld(true);
-  const old = mesh.skeleton.bones;
-  const body = old.map((b, i) => ({ b, i })).filter(({ b }) => !UMBRELLA.includes(b.name));
+  const { outfit } = new CourierModel(false);
+  const body = outfit.bones.map((b, i) => ({ b, i })).filter(({ b }) => !APART.includes(b.name));
   // The same bones again, the first one turned so that everything after it faces +z.
   const bones = new Map(body.map(({ b }) => {
     const copy = new THREE.Bone();
@@ -253,7 +319,7 @@ function courier(): Built {
     return [b, copy] as const;
   }));
   for (const [b, copy] of bones) bones.get(b.parent as THREE.Bone)?.add(copy);
-  const hips = bones.get(old[0]!)!;
+  const hips = bones.get(outfit.bone.hips)!;
   hips.quaternion.setFromAxisAngle(UP, Math.PI);
   const object = new THREE.Group();
   object.name = 'courier';
@@ -262,58 +328,103 @@ function courier(): Built {
 
   const kept = [...bones.values()];
   const slot = new Map(body.map(({ i }, k) => [i, k]));
-  const geometry = pick(mesh.geometry, i => slot.has(i));
+  const geometry = pick(outfit.geometry, i => slot.has(i));
   const index = geometry.getAttribute('skinIndex');
   for (let i = 0; i < index.count; i++) index.setX(i, slot.get(index.getX(i))!);
-  const worn = withPalette(pose(geometry, kept.map(b => b.matrixWorld)));
-  const skin = new THREE.SkinnedMesh(tidy(worn.geometry), bakeMaterial(worn.skin, { name: 'courier', bothSides: true }));
+  const worn = cutOut(pose(geometry, kept.map(b => b.matrixWorld)), outfit.sheet, outfit.places);
+  const skin = new THREE.SkinnedMesh(tidy(worn.geometry), bakeMaterial(worn.skin, { name: 'courier' }));
   skin.name = 'courier-body';
   skin.bind(new THREE.Skeleton(kept), new THREE.Matrix4());
   object.add(skin);
 
-  // One loop is two steps; how far they reach is set in CourierModel.update.
-  const loop = (speed: number, step: number): number => (2 * step) / speed;
+  /** Left foot, right foot. */
+  const twoSteps = (speed: number, run: number): number => (2 * stepLength(run)) / speed;
+  const jump = (t: number): Partial<CourierState> => {
+    const height = PLAYER.jumpSpeed * t - (PLAYER.gravity * t * t) / 2;
+    return height > 0 ? { jump: height, grounded: false } : {};
+  };
   return {
     object,
     clips: [
-      record('Idle', standing({}), (Math.PI * 2) / 2.2, 12, ['head']),
-      record('Jog', standing({ speed: PLAYER.walkSpeed }), loop(PLAYER.walkSpeed, 1), 16, []),
-      record('Sprint', standing({ speed: PLAYER.sprintSpeed }), loop(PLAYER.sprintSpeed, 1.7), 16, []),
-      record('Jump', standing({ grounded: false }), 0.5, 1, []),
+      record('Idle', BREATH, 12, () => ({})),
+      record('Jog', twoSteps(PLAYER.walkSpeed, 0), 16, () => ({ speed: PLAYER.walkSpeed })),
+      record('Sprint', twoSteps(PLAYER.sprintSpeed, 1), 16, () => ({ speed: PLAYER.sprintSpeed })),
+      record('Jump', 1.2, 30, jump),
     ],
   };
 }
 
 function umbrella(): Built {
-  const { skeleton, geometry } = new CourierModel().mesh;
-  const [handle, canopy] = UMBRELLA.map(name => skeleton.bones.findIndex(b => b.name === name)) as [number, number];
-  const at = new THREE.Matrix4().makeTranslation(0, 0.07, 0);
-  const held = skeleton.bones.map((b, i) => (i === canopy ? at.clone().multiply(new THREE.Matrix4().setPosition(b.position)) : at));
-  return single(withPalette(pose(pick(geometry, i => i === handle || i === canopy), held)), { name: 'umbrella', bothSides: true });
+  const { bones, geometry, sheet, places, bone } = new CourierModel(false).outfit;
+  const parts = UMBRELLA.map(name => bones.findIndex(b => b.name === name));
+  // The handle stands on the ground, the canopy sits on top of it.
+  const at = new THREE.Matrix4().makeTranslation(0, 0.2, 0);
+  const held = bones.map(b => (b === bone.canopy ? at.clone().multiply(new THREE.Matrix4().setPosition(b.position)) : at));
+  return single(cutOut(pose(pick(geometry, i => parts.includes(i)), held), sheet, places), { name: 'umbrella' });
 }
 
 // ── The list ────────────────────────────────────────────────────
 
+const OUTFIT = 'src/courier/outfit.ts';
 const STREET_MODELS = 'src/world/streetModels.ts';
 const CAR_MODELS = 'src/world/carModels.ts';
+const HOVER_CARS = 'src/world/hoverCars.ts';
+const VENDING = 'src/world/vendingMachines.ts';
+const CLUTTER = 'src/world/clutterModels.ts';
+const YARD = 'src/world/yards/';
 
 export const EXHIBITS: readonly Exhibit[] = [
-  { file: 'courier', title: 'Courier', group: 'Courier', source: 'src/render/CourierModel.ts', build: courier },
-  { file: 'umbrella', title: 'Umbrella', group: 'Courier', source: 'src/render/CourierModel.ts', build: umbrella },
-  { file: 'sedan', title: 'Sedan', group: 'Cars', source: CAR_MODELS, build: () => car('sedan', 0xc84a3e) },
-  { file: 'taxi', title: 'Taxi', group: 'Cars', source: CAR_MODELS, build: () => car('taxi', 0xf2b92e) },
-  { file: 'van', title: 'Delivery van', group: 'Cars', source: CAR_MODELS, build: () => car('van', 0xe4e0f0) },
-  { file: 'truck', title: 'Truck', group: 'Cars', source: CAR_MODELS, build: () => car('truck', 0xe4e0f0) },
-  { file: 'street-lamp', title: 'Street lamp', group: 'Street', source: STREET_MODELS, build: () => street('street-lamp', lampModel()) },
-  { file: 'traffic-light', title: 'Traffic light', group: 'Street', source: 'src/world/SignalRenderer.ts', build: trafficLight },
-  { file: 'bus-stop', title: 'Bus stop', group: 'Street', source: STREET_MODELS, build: busStop },
-  { file: 'vending-machines', title: 'Vending machines', group: 'Street', source: STREET_MODELS, build: () => street('vending-machines', vendingModel(), { paint: NEON.magenta }) },
-  { file: 'bench', title: 'Bench', group: 'Street', source: STREET_MODELS, build: () => street('bench', benchModel()) },
-  { file: 'bin', title: 'Bin', group: 'Street', source: STREET_MODELS, build: () => street('bin', binModel()) },
-  { file: 'hydrant', title: 'Hydrant', group: 'Street', source: STREET_MODELS, build: () => street('hydrant', hydrantModel()) },
-  { file: 'lantern', title: 'Paper lantern', group: 'Street', source: STREET_MODELS, build: lantern },
-  { file: 'koi', title: 'Koi', group: 'Plaza', source: 'src/world/plaza.ts', build: koi },
-  { file: 'koi-pond', title: 'Koi pond', group: 'Plaza', source: 'src/world/plaza.ts', build: pond },
+  { file: 'courier', title: 'Courier', group: 'Courier and cars', source: OUTFIT, build: courier },
+  { file: 'umbrella', title: 'Umbrella', group: 'Courier and cars', source: OUTFIT, build: umbrella },
+  { file: 'sedan', title: 'Sedan', group: 'Courier and cars', source: CAR_MODELS, build: () => car('sedan', 0xc84a3e) },
+  { file: 'taxi', title: 'Taxi', group: 'Courier and cars', source: CAR_MODELS, build: () => car('taxi', 0xf2b92e) },
+  { file: 'van', title: 'Delivery van', group: 'Courier and cars', source: CAR_MODELS, build: () => car('van', 0xe4e0f0) },
+  { file: 'truck', title: 'Truck', group: 'Courier and cars', source: CAR_MODELS, build: () => car('truck', 0xe4e0f0) },
+  { file: 'flying-taxi', title: 'Flying taxi', group: 'Courier and cars', source: HOVER_CARS, build: () => hoverCar('flying-taxi', 'cab') },
+  { file: 'flying-post-van', title: 'Flying post van', group: 'Courier and cars', source: HOVER_CARS, build: () => hoverCar('flying-post-van', 'van') },
+  { file: 'street-lamp', title: 'Street lamp', group: 'Street and plaza', source: STREET_MODELS, build: () => street('street-lamp', lampModel()) },
+  { file: 'traffic-light', title: 'Traffic light', group: 'Street and plaza', source: 'src/world/SignalRenderer.ts', build: trafficLight },
+  { file: 'bus-stop', title: 'Bus stop', group: 'Street and plaza', source: STREET_MODELS, build: busStop },
+  { file: 'bench', title: 'Bench', group: 'Street and plaza', source: STREET_MODELS, build: () => street('bench', benchModel()) },
+  { file: 'bin', title: 'Bin', group: 'Street and plaza', source: STREET_MODELS, build: () => street('bin', binModel()) },
+  { file: 'hydrant', title: 'Hydrant', group: 'Street and plaza', source: STREET_MODELS, build: () => street('hydrant', hydrantModel()) },
+  { file: 'lantern', title: 'Paper lantern', group: 'Street and plaza', source: STREET_MODELS, build: lantern },
+  { file: 'neon-gate', title: 'Neon gate', group: 'Street and plaza', source: 'src/world/gates.ts', build: neonGate },
+  { file: 'koi', title: 'Koi', group: 'Street and plaza', source: 'src/world/plaza.ts', build: koi },
+  { file: 'koi-pond', title: 'Koi pond', group: 'Street and plaza', source: 'src/world/plaza.ts', build: pond },
+  { file: 'vending-machines', title: 'Drinks and snacks', group: 'Vending machines', source: VENDING, build: () => vending('vending-machines', 'cold', NEON.magenta) },
+  { file: 'vending-ramen', title: 'Hot cans and ramen', group: 'Vending machines', source: VENDING, build: () => vending('vending-ramen', 'hot', NEON.orange) },
+  { file: 'vending-umbrellas', title: 'Umbrellas and dry socks', group: 'Vending machines', source: VENDING, build: () => vending('vending-umbrellas', 'rain', NEON.cyan) },
+  { file: 'vending-cat-food', title: 'Cat food', group: 'Vending machines', source: VENDING, build: () => vending('vending-cat-food', 'cats', NEON.yellow) },
+  { file: 'vending-ice-cream', title: 'Ice cream', group: 'Vending machines', source: VENDING, build: () => vending('vending-ice-cream', 'ice', 0xf28ac8) },
+  { file: 'vending-robot-parts', title: 'Robot parts', group: 'Vending machines', source: VENDING, build: () => vending('vending-robot-parts', 'parts', NEON.purple) },
+  { file: 'street-cat', title: 'Street cat', group: 'Outside the shops', source: 'src/world/StreetCats.ts', build: () => streetCat('MIKAN') },
+  { file: 'bicycle', title: 'Bicycle', group: 'Outside the shops', source: CLUTTER, build: () => outside('bicycle', 'bicycle', { paint: 0x42d0c4, bothSides: true }) },
+  { file: 'menu-board', title: 'Menu board', group: 'Outside the shops', source: CLUTTER, build: () => outside('menu-board', 'menu', { paint: 0xc8824a }) },
+  { file: 'shop-flag', title: 'Shop flag', group: 'Outside the shops', source: CLUTTER, build: () => outside('shop-flag', 'beerFlag', { paint: 0x2a5ad0 }) },
+  { file: 'plant', title: 'Plant with lights', group: 'Outside the shops', source: CLUTTER, build: () => outside('plant', 'plant', { paint: 0xc86a48 }) },
+  { file: 'flower-box', title: 'Flower box', group: 'Outside the shops', source: CLUTTER, build: () => outside('flower-box', 'flowers', { paint: 0x5a9a92 }) },
+  { file: 'beer-crates', title: 'Beer crates', group: 'Outside the shops', source: CLUTTER, build: () => outside('beer-crates', 'crates', { paint: 0xe8b020 }) },
+  { file: 'stools', title: 'Stools and a crate', group: 'Outside the shops', source: CLUTTER, build: () => outside('stools', 'stools', { paint: 0xe03a34 }) },
+  { file: 'claw-machine', title: 'Claw machine', group: 'Beside the venues', source: `${YARD}arcade.ts`, build: () => yard('claw-machine', 'claw') },
+  { file: 'capsule-machines', title: 'Capsule machines', group: 'Beside the venues', source: `${YARD}arcade.ts`, build: () => yard('capsule-machines', 'capsules') },
+  { file: 'dance-machine', title: 'Dance machine', group: 'Beside the venues', source: `${YARD}arcade.ts`, build: () => yard('dance-machine', 'dance') },
+  { file: 'photo-booth', title: 'Photo booth', group: 'Beside the venues', source: `${YARD}arcade.ts`, build: () => yard('photo-booth', 'booth') },
+  { file: 'oden-cart', title: 'Oden cart', group: 'Beside the venues', source: `${YARD}noodle.ts`, build: () => yard('oden-cart', 'cart') },
+  { file: 'noodle-table', title: 'Table with stools', group: 'Beside the venues', source: `${YARD}noodle.ts`, build: () => yard('noodle-table', 'table') },
+  { file: 'loudspeakers', title: 'Loudspeakers', group: 'Beside the venues', source: `${YARD}club.ts`, build: () => yard('loudspeakers', 'speakers') },
+  { file: 'scooter', title: 'Scooter', group: 'Beside the venues', source: `${YARD}club.ts`, build: () => yard('scooter', 'scooter') },
+  { file: 'parcel-lockers', title: 'Parcel lockers', group: 'Beside the venues', source: `${YARD}shop.ts`, build: () => yard('parcel-lockers', 'lockers') },
+  { file: 'bike-shed', title: 'Bike shed', group: 'Beside the venues', source: `${YARD}shop.ts`, build: () => yard('bike-shed', 'bikeShed') },
+  { file: 'octopus-slide', title: 'Octopus slide', group: 'Beside the venues', source: `${YARD}apartment.ts`, build: () => yard('octopus-slide', 'octopus') },
+  { file: 'spring-koi', title: 'Spring koi', group: 'Beside the venues', source: `${YARD}apartment.ts`, build: () => yard('spring-koi', 'springKoi') },
+  { file: 'cherry-tree', title: 'Cherry tree', group: 'Beside the venues', source: `${YARD}apartment.ts`, build: () => yard('cherry-tree', 'tree') },
+  { file: 'washing-line', title: 'Washing line', group: 'Beside the venues', source: `${YARD}apartment.ts`, build: () => yard('washing-line', 'laundry') },
+  { file: 'sunflowers', title: 'Sunflowers', group: 'Beside the venues', source: `${YARD}apartment.ts`, build: () => yard('sunflowers', 'sunflowers') },
+  { file: 'televisions', title: 'Heap of televisions', group: 'Beside the venues', source: `${YARD}hacker.ts`, build: () => yard('televisions', 'screens') },
+  { file: 'sofa', title: 'Sofa', group: 'Beside the venues', source: `${YARD}hacker.ts`, build: () => yard('sofa', 'sofa') },
+  { file: 'server-racks', title: 'Server racks', group: 'Beside the venues', source: `${YARD}hacker.ts`, build: () => yard('server-racks', 'racks') },
+  { file: 'radio-mast', title: 'Radio mast', group: 'Beside the venues', source: `${YARD}hacker.ts`, build: () => yard('radio-mast', 'mast') },
   ...LANDMARKS.map((def): Exhibit => ({
     file: `shopfront-${def.id}`,
     title: def.name.replace(/[A-Z]+/g, w => w[0] + w.slice(1).toLowerCase()),

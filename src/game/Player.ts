@@ -7,9 +7,11 @@ import * as THREE from 'three';
 import { NEON, PLAYER } from '../config';
 import type { CollisionWorld } from '../core/Collision';
 import type { Input } from '../core/Input';
-import { CourierModel, setCourierExposure } from '../render/CourierModel';
+import { CourierModel } from '../courier/CourierModel';
+import { setCourierExposure } from '../courier/courierMaterial';
+import { standing, type CourierState, type Reaction } from '../courier/Motion';
 import { SpriteBatch } from '../render/SpriteBatch';
-import { MIRROR_LAYER } from '../render/wetGround';
+import { MIRROR_LAYER } from '../render/StreetMirror';
 import { FRAME_H, FRAME_W, FRAMES, SPRITE_PX_PER_M, UMBRELLA_H, UMBRELLA_W, type SpriteAtlas } from '../render/sprites';
 
 /** Metres walked per animation frame (4 frames = one two-step cycle). */
@@ -21,6 +23,8 @@ const STRIDE_PER_FRAME = 0.55;
  * show again.
  */
 const EXPOSURE_TARGET = 1.2;
+/** Hop for joy. */
+const CHEER_SPEED = 3.6;
 const LUMA = [0.299, 0.587, 0.114] as const;
 const luma = (c: THREE.Color): number => c.r * LUMA[0] + c.g * LUMA[1] + c.b * LUMA[2];
 const lightPos = new THREE.Vector3();
@@ -43,9 +47,15 @@ export class Player {
   /** Smoothed horizontal speed actually covered (0 when pushing into a wall). */
   speed = 0;
 
+  /** Something in reach that can be used. */
+  interest: { readonly x: number; readonly y?: number; readonly z: number } | null = null;
+
   private readonly sprite: SpriteBatch;
   private readonly umbrella: SpriteBatch;
   private readonly model = new CourierModel();
+  /** What the model gets to know every frame. */
+  private readonly state: CourierState = { ...standing };
+  private readonly gaze = new THREE.Vector3();
   private style: CourierStyle = 'model';
   private readonly light = new THREE.PointLight(NEON.cyan, 2.4, 6, 2);
   private umbrellaOpen = 0;
@@ -66,7 +76,7 @@ export class Player {
       frames: FRAMES,
       directional: true,
       glow: 1.5,
-      lift: 0.3,
+      lift: 0.36,
       shadow: 0.5,
     });
     this.umbrella = new SpriteBatch({
@@ -85,6 +95,25 @@ export class Player {
     this.root.add(this.sprite.group, this.umbrella.group, this.model.root, this.light);
     for (const o of [this.sprite.mesh, this.umbrella.mesh, this.model.mesh, this.light]) o.layers.enable(MIRROR_LAYER);
     this.setStyle(this.style);
+  }
+
+  /** The light of the umbrella. */
+  get lamp(): THREE.Color {
+    return this.light.color;
+  }
+
+  /** Does something because of what happened, facing `at` if that is somewhere. */
+  react(to: Reaction, at?: { readonly x: number; readonly z: number }): void {
+    if (at) this.yaw = Math.atan2(this.position.x - at.x, this.position.z - at.z);
+    if (to === 'cheer' && this.grounded) this.jump(CHEER_SPEED);
+    this.model.react(to);
+  }
+
+  /** What the courier has earned: a kitten on the box, and an umbrella like a sunset with light to match. */
+  setRewards(kitten: boolean, sunset: boolean): void {
+    this.model.kitten = kitten;
+    this.model.sunset = sunset;
+    this.light.color.setHex(sunset ? 0xff6a5a : NEON.cyan);
   }
 
   setStyle(style: CourierStyle): void {
@@ -156,10 +185,8 @@ export class Player {
     this.velocity.x += (dx * speed - this.velocity.x) * k;
     this.velocity.z += (dz * speed - this.velocity.z) * k;
 
-    if (this.grounded && input.consume('jump')) {
-      this.velocity.y = PLAYER.jumpSpeed;
-      this.grounded = false;
-    }
+    // Pressed in the air, it waits for the ground.
+    if (this.grounded && input.consume('jump')) this.jump(PLAYER.jumpSpeed);
     this.velocity.y -= PLAYER.gravity * dt;
 
     const prevX = this.position.x;
@@ -186,6 +213,11 @@ export class Player {
     if (this.grounded) this.stride += moved;
   }
 
+  private jump(speed: number): void {
+    this.velocity.y = speed;
+    this.grounded = false;
+  }
+
   /** Reports steps in time with the visible gait: the model's own, or every other sprite frame. */
   private checkFootfall(dt: number): void {
     const model = this.style === 'model';
@@ -197,6 +229,20 @@ export class Player {
     this.onFootfall?.(at.x, at.z, Math.min(1, this.speed / PLAYER.sprintSpeed));
   }
 
+  private describe(): CourierState {
+    const { state: s, position: p, interest } = this;
+    s.x = p.x;
+    s.z = p.z;
+    s.floor = this.ground;
+    s.jump = p.y;
+    s.yaw = this.yaw;
+    s.speed = this.speed;
+    s.grounded = this.grounded;
+    s.umbrella = this.umbrellaOpen;
+    s.gaze = interest && this.gaze.set(interest.x, interest.y ?? this.ground + 1.3, interest.z);
+    return s;
+  }
+
   /** Pushes the current state into the sprite or model. Call once per frame, and after any external move. */
   sync(dt = 0): void {
     const p = this.position;
@@ -205,15 +251,7 @@ export class Player {
         this.exposure += (this.targetExposure() - this.exposure) * (1 - Math.exp(-4 * dt));
         setCourierExposure(this.exposure);
       }
-      this.model.update(dt, {
-        x: p.x,
-        y: this.ground + p.y,
-        z: p.z,
-        yaw: this.yaw,
-        speed: this.grounded ? this.speed : 0,
-        grounded: this.grounded,
-        umbrella: this.umbrellaOpen,
-      });
+      this.model.update(dt, this.describe());
     }
     this.checkFootfall(dt);
     const frame = !this.grounded ? 0 : this.moving ? Math.floor(this.stride / STRIDE_PER_FRAME) % FRAMES : 1;

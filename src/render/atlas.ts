@@ -36,13 +36,15 @@ export function packPictures(pictures: Iterable<Picture>): Sheet {
   }
 
   const picture = new Picture(width, Math.max(1, y + row));
+  const { texels } = picture;
   for (const [p, [px, py]] of at) {
     for (let j = -EDGE; j < p.height + EDGE; j++) {
-      const sy = Math.min(Math.max(j, 0), p.height - 1);
-      for (let i = -EDGE; i < p.width + EDGE; i++) {
-        const s = (sy * p.width + Math.min(Math.max(i, 0), p.width - 1)) * 4;
-        picture.data.set(p.data.subarray(s, s + 4), ((py + j) * width + px + i) * 4);
-      }
+      const from = Math.min(Math.max(j, 0), p.height - 1) * p.width;
+      const row = p.texels.subarray(from, from + p.width);
+      const to = (py + j) * width + px;
+      texels.set(row, to);
+      texels.fill(row[0]!, to - EDGE, to);
+      texels.fill(row[p.width - 1]!, to + p.width, to + p.width + EDGE);
     }
   }
   return { picture, at };

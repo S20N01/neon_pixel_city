@@ -9,6 +9,11 @@ const pond = layout.plaza;
 /** Where the rig puts the camera behind the courier, and what it looks at. */
 const PLACE = new THREE.Vector3(0, 9, 18.55);
 const COURIER = new THREE.Vector3(0, 1.25, 7);
+/** The rig has its say first, every frame. */
+const rig = (cam: THREE.PerspectiveCamera): void => {
+  cam.position.copy(PLACE);
+  cam.fov = CAMERA.street.fov;
+};
 const DT = 1 / 60;
 const ONCE_AROUND = (Math.PI * 2) / TITLE_SHOT.turn;
 
@@ -21,7 +26,7 @@ describe('title shot', () => {
   it('circles between the pond and the street lamps', () => {
     const { cam, shot } = shotWith();
     for (let time = 0; time < ONCE_AROUND; time += 0.5) {
-      shot.update(DT, time, COURIER, CAMERA.street);
+      shot.update(DT, time, COURIER);
       expect(Math.hypot(cam.position.x - pond.x, cam.position.z - pond.z)).toBeGreaterThan(pond.radius + 5);
       const lamp = Math.min(...layout.lamps.map(l => Math.hypot(l.x - cam.position.x, l.z - cam.position.z)));
       expect(lamp).toBeGreaterThan(1.5);
@@ -33,15 +38,15 @@ describe('title shot', () => {
     for (let start = 0; start < ONCE_AROUND; start += 6) {
       const { cam, shot } = shotWith();
       let time = start;
-      shot.update(DT, time, COURIER, CAMERA.street);
+      shot.update(DT, time, COURIER);
       shot.leave();
       let longest = 0;
       let closest = Infinity;
       for (let frames = 0; shot.landed < 1 && frames < 600; frames++) {
         const before = cam.position.clone();
         time += DT;
-        cam.position.copy(PLACE);
-        shot.update(DT, time, COURIER, CAMERA.street);
+        rig(cam);
+        shot.update(DT, time, COURIER);
         longest = Math.max(longest, cam.position.distanceTo(before));
         closest = Math.min(closest, Math.hypot(cam.position.x - pond.x, cam.position.z - pond.z));
       }
@@ -58,14 +63,14 @@ describe('title shot', () => {
     const { cam, shot } = shotWith();
     // Start opposite the courier, where one way around is as long as the other.
     const start = (Math.PI - TITLE_SHOT.from) / TITLE_SHOT.turn;
-    shot.update(DT, start, COURIER, CAMERA.street);
+    shot.update(DT, start, COURIER);
     shot.leave();
     let longest = 0;
     for (let i = 1; shot.landed < 1 && i < 600; i++) {
       const before = cam.position.clone();
       const yaw = Math.sin(i * 0.2) * 0.12;
       cam.position.set(Math.sin(yaw) * 18.55, 9, Math.cos(yaw) * 18.55);
-      shot.update(DT, start + i * DT, COURIER, CAMERA.street);
+      shot.update(DT, start + i * DT, COURIER);
       longest = Math.max(longest, cam.position.distanceTo(before));
     }
     expect(longest).toBeLessThan(1.2);
@@ -73,9 +78,9 @@ describe('title shot', () => {
 
   it('holds still for people who prefer less motion', () => {
     const { cam, shot } = shotWith(true);
-    shot.update(DT, 0, COURIER, CAMERA.street);
+    shot.update(DT, 0, COURIER);
     const at = cam.position.clone();
-    shot.update(DT, 40, COURIER, CAMERA.street);
+    shot.update(DT, 40, COURIER);
     expect(cam.position.distanceTo(at)).toBeLessThan(1e-6);
     shot.land();
     expect(shot.landed).toBe(1);

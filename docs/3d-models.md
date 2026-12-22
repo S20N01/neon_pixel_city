@@ -80,21 +80,29 @@ Make your own:
 3. Run `npm run models`. It writes `models/your-model.glb`.
 4. Run `npm run dev` and open `http://localhost:5173/models/`. Your model is on the shelf.
 
-Besides `box` and `limb`, the [Modeller](../src/render/Modeller.ts) has `lathe` and `tube` for round things, `prism` for anything with a constant outline (a sofa, an awning), `cutout` for flat pictures with holes (leaves, a bicycle) and `blob` for lumpy things like bushes and bin bags. [streetModels.ts](../src/world/streetModels.ts) shows all of them at work.
+Besides `box` and `limb`, the [Modeller](../src/render/Modeller.ts) has `lathe` and `tube` for round things, `prism` for anything with a constant outline (a sofa, an awning), `cutout` for flat pictures with holes (leaves, a bicycle) and `blob` for lumpy things like bushes and bin bags. [clutterModels.ts](../src/world/clutterModels.ts) shows all of them at work.
 
 ### Put it in the city
 
-The booth isn't in the game. Putting it there is a good first change. In `src/world/CityLevel.ts`, inside the constructor, right after `this.addPastimes(hooks, pond);`:
+The booth isn't in the game. Putting it there is a good first change. In `src/world/CityLevel.ts`, inside the constructor, right after `buildYards(stage, hooks);`:
 
 ```ts
 const { geometry, skin } = phoneBoothModel();
-const booth = new THREE.Mesh(geometry, createPaintedMaterial(this.towerMat.uniforms, skin));
-booth.position.set(4.2, SIDEWALK_HEIGHT, -30.6); // in front of Pixel Palace
-this.scene.add(booth);
-this.world.add({ minX: 3.6, maxX: 4.8, minZ: -31.2, maxZ: -30 }); // nobody walks through it
+const booth = new THREE.Mesh(geometry, createPaintedMaterial(uniforms, skin));
+booth.position.set(4.2, SIDEWALK_HEIGHT, -27.6); // at the kerb, in front of Pixel Palace
+scene.add(booth);
+this.world.add({ minX: 3.7, maxX: 4.7, minZ: -28.1, maxZ: -27.1 }); // the courier can't walk through it
 ```
 
-Add `import { phoneBoothModel } from '../../tools/example';` at the top of the file. The booth then gets the city's light, shows up in the puddles and stops the courier.
+And at the top of the file:
+
+```ts
+import { phoneBoothModel } from '../../tools/example';
+import { createPaintedMaterial } from '../render/paintedMaterial';
+import { SIDEWALK_HEIGHT } from './cityLayout';
+```
+
+The booth then gets the city's light, shows up in the puddles and stops the courier.
 
 ![The phone booth in front of the arcade, mirrored in a puddle](images/your-model-in-the-city.webp)
 
@@ -106,7 +114,7 @@ Both programs are free.
 
 **[Blender](https://www.blender.org/)** can do everything, but it takes longer to learn. For this look:
 
-- Work in metres and look at your model next to our courier (import `courier.glb`, it is 1.72 m tall).
+- Work in metres and look at your model next to our courier (import `courier.glb`, it is 1.65 m tall).
 - Put the origin at the feet, let the front face you in the front view (numpad 1), and apply the scale (Ctrl+A > All Transforms).
 - Make the texture 16 pixels per metre. A car 4.4 m long gets a picture about 70 pixels wide.
 - In the shader editor, set the Image Texture node to **Closest**. Blender's default blurs the pixels.
@@ -157,7 +165,7 @@ It works in our city too. A loaded model comes out a little darker there, becaus
 - Size: one unit is one metre. A person is about 1.7, a sedan 4.4 long, a street lamp 5.4 tall, a storey 3.2.
 - Origin at the feet, front toward +z.
 - Pixels: 16 per metre, nearest filtering, no blur.
-- Triangles: our street things have 42 to 254, a shopfront with lanterns has 710, the courier has 4,328. If a triangle ends up smaller than a pixel on screen, you pay for something nobody can see.
+- Triangles: our street things have 10 to 376, a shopfront has 400 to 1,168, the courier has 7,348. If a triangle ends up smaller than a pixel on screen, you pay for something nobody can see.
 - One mesh and one texture if you can. Each mesh costs a draw call, and a city has a lot of things in it.
 - Glow only where light comes from. Too much of it turns the whole picture grey.
 - Licence written down.

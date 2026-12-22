@@ -34,7 +34,7 @@ We built this city more than once. These four pictures show the same spot in fro
 
 **Dithering covered whole car doors in checks.** Dithering mixes two colours in a checker pattern to fake a third one. That looks right at the edge of a light, but a car door is one flat surface in one light, so the pattern covered all of it. Cars now switch from one band of light to the next with a hard edge.
 
-**The lens effects ate the pixels.** We add colour fringes like those of a cheap lens. In the corners they were five pixels wide and smeared everything. Now they are just over one pixel wide.
+**The lens effects ate the pixels.** We had colour fringes like those of a cheap lens. In the corners they were five pixels wide and smeared everything. One pixel still showed as a green line along every bright edge. Now there are none, and the corners are as crisp as the middle.
 
 ## Light and glow
 

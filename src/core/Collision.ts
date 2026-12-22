@@ -1,15 +1,12 @@
 /**
- * 2.5D static collision: axis-aligned boxes on the XZ plane with an optional
- * height (used only for camera occlusion). Boxes are bucketed in a uniform
- * grid so queries stay O(nearby) no matter how big the city gets.
+ * Static collision: axis-aligned boxes on the XZ plane. Boxes are bucketed in
+ * a uniform grid so queries stay O(nearby) no matter how big the city gets.
  */
 export interface Box {
   minX: number;
   minZ: number;
   maxX: number;
   maxZ: number;
-  /** Top of the box; Infinity when omitted. */
-  maxY?: number;
 }
 
 export interface Vec2Like {
@@ -105,28 +102,6 @@ export class CollisionWorld {
       if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
     }
     return false;
-  }
-
-  /**
-   * Fraction (0..1) along segment a→b before it first enters a box, sampled at
-   * `step` metres. Used to pull the camera in front of walls.
-   */
-  segmentFraction(ax: number, ay: number, az: number, bx: number, by: number, bz: number, step = 0.35): number {
-    const len = Math.hypot(bx - ax, by - ay, bz - az);
-    const steps = Math.max(1, Math.ceil(len / step));
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      const x = ax + (bx - ax) * t;
-      const y = ay + (by - ay) * t;
-      const z = az + (bz - az) * t;
-      for (const i of this.near(x, z, x, z)) {
-        const b = this.boxes[i]!;
-        if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ && y <= (b.maxY ?? Infinity)) {
-          return Math.max(0, (s - 1) / steps);
-        }
-      }
-    }
-    return 1;
   }
 
   private forCells(minX: number, minZ: number, maxX: number, maxZ: number, fn: (key: number) => void): void {

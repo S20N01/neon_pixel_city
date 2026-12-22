@@ -33,6 +33,17 @@ export interface Model {
   skin: Picture;
 }
 
+const side = new THREE.Vector3();
+const other = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** For blobs: the same corner always gets the same push, so a lumpy ball has no cracks. */
+export const lumps =
+  (seed: number) =>
+  (ring: number, side: number): number =>
+    Math.sin(ring * 12.9 + side * 78.2 + seed);
+export const smooth = (): number => 0;
+
 /** Triangles that end up in one mesh. */
 export class Part {
   readonly position: number[] = [];
@@ -107,7 +118,7 @@ export class Modeller {
     const part = this.target;
     const picture = this.pictureOf(paint);
     const p = corners.map(c => this.point(c));
-    const flat = new THREE.Vector3().subVectors(p[1]!, p[0]!).cross(new THREE.Vector3().subVectors(p[2]!, p[0]!)).normalize();
+    const flat = side.subVectors(p[1]!, p[0]!).cross(other.subVectors(p[2]!, p[0]!)).normalize();
     const n = corners.map((_, i) => (normals ? new THREE.Vector3(...normals[i]!).transformDirection(this.frame) : flat));
     for (let i = 2; i < p.length; i++) {
       for (const k of [0, i - 1, i]) {
@@ -176,9 +187,11 @@ export class Modeller {
   /**
    * A shape given by its outline from the right, corners [z, y] from the
    * front bottom over the top to the back, `w` wide. One paint per edge (the
-   * last one closes the outline), and one for the two ends.
+   * last one closes the outline), and one for the two ends, or one for each:
+   * the front is on the right of the left end's picture, and on the left of the right one's.
    */
-  prism(w: number, outline: readonly (readonly [z: number, y: number])[], edges: readonly (Paint | null)[], ends: Paint, x = 0): void {
+  prism(w: number, outline: readonly (readonly [z: number, y: number])[], edges: readonly (Paint | null)[], ends: Paint | { left: Paint; right: Paint }, x = 0): void {
+    const [leftEnd, rightEnd] = typeof ends === 'object' && 'left' in ends ? [ends.left, ends.right] : [ends, ends];
     const n = outline.length;
     const x0 = x - w / 2;
     const x1 = x + w / 2;
@@ -199,9 +212,9 @@ export class Modeller {
       const left = ccw ? [a, b, c] : [a, c, b];
       const u = (z: number): number => (z - za) / (zb - za);
       const v = (y: number): number => (y - ya) / (yb - ya);
-      this.face(left.map(([z, y]): Vec => [x0, y, z]), left.map(([z, y]) => [u(z), v(y)] as const), ends);
+      this.face(left.map(([z, y]): Vec => [x0, y, z]), left.map(([z, y]) => [u(z), v(y)] as const), leftEnd);
       const right = [...left].reverse();
-      this.face(right.map(([z, y]): Vec => [x1, y, z]), right.map(([z, y]) => [1 - u(z), v(y)] as const), ends);
+      this.face(right.map(([z, y]): Vec => [x1, y, z]), right.map(([z, y]) => [1 - u(z), v(y)] as const), rightEnd);
     }
   }
 
@@ -218,6 +231,34 @@ export class Modeller {
     this.face([b, a, d, c], [[1, 0], [0, 0], [0, 1], [1, 1]], picture);
   }
 
+  /**
+   * The painted parts of a picture, standing `d` out of the plane z = 0 with
+   * their edges in `edge`: channel letters. (x, y) is the picture's bottom
+   * left corner. Neighbouring texels are gathered into boxes as large as possible.
+   */
+  relief(picture: Picture, x: number, y: number, d: number, edge: Paint): void {
+    const { width, height } = picture;
+    const taken = new Uint8Array(width * height);
+    const free = (i: number, j: number): boolean => picture.has(i, j) && !taken[j * width + i];
+    for (let j = 0; j < height; j++) {
+      for (let i = 0; i < width; i++) {
+        if (!free(i, j)) continue;
+        let w = 1;
+        while (free(i + w, j)) w++;
+        let h = 1;
+        const whole = (row: number): boolean => Array.from({ length: w }, (_, k) => k).every(k => free(i + k, row));
+        while (j + h < height && whole(j + h)) h++;
+        const front = new Picture(w, h);
+        for (let row = 0; row < h; row++) {
+          const from = ((j + row) * width + i) * 4;
+          front.data.set(picture.data.subarray(from, from + w * 4), row * w * 4);
+          taken.fill(1, (j + row) * width + i, (j + row) * width + i + w);
+        }
+        this.box(w / TX, h / TX, d, x + (i + w / 2) / TX, y + j / TX, d / 2, { all: edge, front, back: null });
+      }
+    }
+  }
+
   /** A tapering rod from `a` to `b`: a branch, a strut. The picture wraps around it once. */
   limb(a: Vec, b: Vec, r0: number, r1: number, paint: Paint, sides = 6): void {
     const from = new THREE.Vector3(...a);
@@ -231,6 +272,71 @@ export class Modeller {
       return [p.x, p.y, p.z];
     };
     for (let k = 0; k < sides; k++) this.face([at(0, k + 1), at(0, k), at(1, k), at(1, k + 1)], [[(k + 1) / sides, 0], [k / sides, 0], [k / sides, 1], [(k + 1) / sides, 1]], paint);
+  }
+
+  /**
+   * A cross-section drawn along a path: a slide, a rail, a tentacle. Its
+   * corners [side, up] run counter-clockwise for somebody who looks along the
+   * path from its start, and may change on the way (`t` runs from 0 to 1). The
+   * picture's width goes around the section, its height along the path. The two
+   * ends continue the picture unless they get a paint of their own (`null` leaves them open).
+   */
+  sweep(path: readonly Vec[], section: (t: number) => readonly (readonly [side: number, up: number])[], paint: Paint, { ends = paint, round = false }: { ends?: Paint | null; round?: boolean } = {}): void {
+    const points = path.map(p => new THREE.Vector3(...p));
+    const far: number[] = [0];
+    for (let i = 1; i < points.length; i++) far.push(far[i - 1]! + points[i]!.distanceTo(points[i - 1]!));
+    const v = far.map(d => d / far.at(-1)!);
+
+    const right = new THREE.Vector3();
+    const rings = points.map((p, i) => {
+      const ahead = points[Math.min(i + 1, points.length - 1)]!.clone().sub(points[Math.max(i - 1, 0)]!).normalize();
+      // Sideways is level, except where the path goes straight up or loops over: there it follows from the step before.
+      const level = new THREE.Vector3().crossVectors(ahead, UP);
+      if (level.length() > 0.3 && (i === 0 || level.dot(right) > 0)) right.copy(level);
+      else if (i === 0) right.set(1, 0, 0);
+      right.addScaledVector(ahead, -right.dot(ahead)).normalize();
+      const top = new THREE.Vector3().crossVectors(right, ahead);
+      return section(v[i]!).map(([s, u]): { at: Vec; n: Vec } => {
+        const out = right.clone().multiplyScalar(s).addScaledVector(top, u);
+        const at = p.clone().add(out);
+        out.normalize();
+        return { at: [at.x, at.y, at.z], n: [out.x, out.y, out.z] };
+      });
+    });
+
+    const sides = rings[0]!.length;
+    for (let i = 1; i < rings.length; i++) {
+      for (let k = 0; k < sides; k++) {
+        const next = (k + 1) % sides;
+        const c = [rings[i - 1]![next]!, rings[i - 1]![k]!, rings[i]![k]!, rings[i]![next]!];
+        const [u0, u1] = [k / sides, (k + 1) / sides];
+        this.face(c.map(q => q.at), [[u1, v[i - 1]!], [u0, v[i - 1]!], [u0, v[i]!], [u1, v[i]!]], paint, round ? c.map(q => q.n) : undefined);
+      }
+    }
+    if (ends === null) return;
+    for (const [i, end] of [[0, false], [rings.length - 1, true]] as const) {
+      const ring = rings[i]!;
+      for (const triangle of THREE.ShapeUtils.triangulateShape(section(v[i]!).map(([s, u]) => new THREE.Vector2(s, u)), [])) {
+        const corners = triangle.map(k => ring[k]!.at);
+        this.face(end ? corners.reverse() : corners, [[0, v[i]!], [0.5, v[i]!], [1, v[i]!]], ends);
+      }
+    }
+  }
+
+  /** A round tube along a path, `r` thick or as thick as `r` says. The picture meets itself underneath. */
+  hose(path: readonly Vec[], r: number | ((t: number) => number), paint: Paint, sides = 6): void {
+    this.sweep(
+      path,
+      t => {
+        const radius = typeof r === 'number' ? r : r(t);
+        return Array.from({ length: sides }, (_, k) => {
+          const a = (k / sides) * Math.PI * 2;
+          return [Math.sin(a) * radius, -Math.cos(a) * radius] as const;
+        });
+      },
+      paint,
+      { round: true },
+    );
   }
 
   /**

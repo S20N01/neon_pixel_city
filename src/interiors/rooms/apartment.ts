@@ -238,7 +238,7 @@ function desk(k: RoomKit, rng: Rng): void {
       k.tube(0.03, 0.03, 0.4, 0, 0.04, 0, 0x8f93a8, null, 6);
       k.box(0.5, 0.09, 0.5, 0, 0.44, 0, { all: 0x2f7a78, top: panel(0.5, 0.5, 0x3d9a94) });
       k.box(0.46, 0.55, 0.08, 0, 0.6, 0.25, { all: 0x2f7a78, back: panel(0.46, 0.55, 0x3d9a94) });
-      k.block(-0.25, 0.25, -0.25, 0.25, 1);
+      k.block(-0.25, 0.25, -0.25, 0.25);
     });
   });
   k.hang(BACK, () => {
@@ -366,7 +366,7 @@ function hallway(k: RoomKit, rng: Rng): void {
   bevel(bike, 23, 14, 9, 5, 0xa8763c);
   bike.px(4, 12, 0xff4a4a, 1.6);
   k.cutout(bike, 5.8, 0, 3.3, Math.PI / 2);
-  k.block(5.5, 6, 2.3, 4.4, 1);
+  k.block(5.5, 6, 2.3, 4.4);
   // Lunch from yesterday.
   const box = paint(0.4, 0.3, (p, w, h) => (p.rect(0, 0, w, h, 0xfff0dc), p.rect(1, 1, w - 2, 2, 0xd8402f)));
   if (rng.chance(1)) k.box(0.3, 0.26, 0.3, 4.9, 0, 4, { all: box, top: BOWL.length ? 0xfff6e8 : CREAM });

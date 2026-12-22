@@ -2,18 +2,18 @@
   {
     "file": "courier",
     "title": "Courier",
-    "group": "Courier",
-    "source": "src/render/CourierModel.ts",
-    "bytes": 225404,
-    "triangles": 4328,
+    "group": "Courier and cars",
+    "source": "src/courier/outfit.ts",
+    "bytes": 457148,
+    "triangles": 7348,
     "size": [
-      0.55,
-      1.72,
-      0.47
+      0.62,
+      1.65,
+      0.64
     ],
     "texture": [
-      72,
-      4
+      128,
+      72
     ],
     "clips": [
       "Idle",
@@ -25,25 +25,25 @@
   {
     "file": "umbrella",
     "title": "Umbrella",
-    "group": "Courier",
-    "source": "src/render/CourierModel.ts",
-    "bytes": 14096,
-    "triangles": 212,
+    "group": "Courier and cars",
+    "source": "src/courier/outfit.ts",
+    "bytes": 37156,
+    "triangles": 302,
     "size": [
-      1.09,
-      0.91,
-      1.09
+      1.24,
+      1.35,
+      1.24
     ],
     "texture": [
-      20,
-      4
+      32,
+      36
     ],
     "clips": []
   },
   {
     "file": "sedan",
     "title": "Sedan",
-    "group": "Cars",
+    "group": "Courier and cars",
     "source": "src/world/carModels.ts",
     "bytes": 15368,
     "triangles": 170,
@@ -61,7 +61,7 @@
   {
     "file": "taxi",
     "title": "Taxi",
-    "group": "Cars",
+    "group": "Courier and cars",
     "source": "src/world/carModels.ts",
     "bytes": 16164,
     "triangles": 180,
@@ -79,7 +79,7 @@
   {
     "file": "van",
     "title": "Delivery van",
-    "group": "Cars",
+    "group": "Courier and cars",
     "source": "src/world/carModels.ts",
     "bytes": 14924,
     "triangles": 164,
@@ -97,7 +97,7 @@
   {
     "file": "truck",
     "title": "Truck",
-    "group": "Cars",
+    "group": "Courier and cars",
     "source": "src/world/carModels.ts",
     "bytes": 19352,
     "triangles": 226,
@@ -113,11 +113,47 @@
     "clips": []
   },
   {
+    "file": "flying-taxi",
+    "title": "Flying taxi",
+    "group": "Courier and cars",
+    "source": "src/world/hoverCars.ts",
+    "bytes": 31884,
+    "triangles": 414,
+    "size": [
+      3.15,
+      1.73,
+      4.68
+    ],
+    "texture": [
+      128,
+      138
+    ],
+    "clips": []
+  },
+  {
+    "file": "flying-post-van",
+    "title": "Flying post van",
+    "group": "Courier and cars",
+    "source": "src/world/hoverCars.ts",
+    "bytes": 28724,
+    "triangles": 368,
+    "size": [
+      3.15,
+      1.66,
+      4.6
+    ],
+    "texture": [
+      128,
+      144
+    ],
+    "clips": []
+  },
+  {
     "file": "street-lamp",
     "title": "Street lamp",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
-    "bytes": 9068,
+    "bytes": 9072,
     "triangles": 92,
     "size": [
       0.34,
@@ -133,14 +169,14 @@
   {
     "file": "traffic-light",
     "title": "Traffic light",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/SignalRenderer.ts",
-    "bytes": 15892,
-    "triangles": 182,
+    "bytes": 16804,
+    "triangles": 194,
     "size": [
-      4.2,
+      3.45,
       5.4,
-      0.53
+      0.54
     ],
     "texture": [
       128,
@@ -151,7 +187,7 @@
   {
     "file": "bus-stop",
     "title": "Bus stop",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
     "bytes": 15068,
     "triangles": 146,
@@ -167,27 +203,9 @@
     "clips": []
   },
   {
-    "file": "vending-machines",
-    "title": "Vending machines",
-    "group": "Street",
-    "source": "src/world/streetModels.ts",
-    "bytes": 6148,
-    "triangles": 42,
-    "size": [
-      2.37,
-      1.9,
-      0.72
-    ],
-    "texture": [
-      64,
-      74
-    ],
-    "clips": []
-  },
-  {
     "file": "bench",
     "title": "Bench",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
     "bytes": 14500,
     "triangles": 174,
@@ -205,7 +223,7 @@
   {
     "file": "bin",
     "title": "Bin",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
     "bytes": 8040,
     "triangles": 102,
@@ -223,7 +241,7 @@
   {
     "file": "hydrant",
     "title": "Hydrant",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
     "bytes": 16820,
     "triangles": 210,
@@ -241,9 +259,9 @@
   {
     "file": "lantern",
     "title": "Paper lantern",
-    "group": "Street",
+    "group": "Street and plaza",
     "source": "src/world/streetModels.ts",
-    "bytes": 8172,
+    "bytes": 8176,
     "triangles": 86,
     "size": [
       0.38,
@@ -257,9 +275,27 @@
     "clips": []
   },
   {
+    "file": "neon-gate",
+    "title": "Neon gate",
+    "group": "Street and plaza",
+    "source": "src/world/gates.ts",
+    "bytes": 30368,
+    "triangles": 376,
+    "size": [
+      10.56,
+      9.57,
+      0.56
+    ],
+    "texture": [
+      171,
+      179
+    ],
+    "clips": []
+  },
+  {
     "file": "koi",
     "title": "Koi",
-    "group": "Plaza",
+    "group": "Street and plaza",
     "source": "src/world/plaza.ts",
     "bytes": 8152,
     "triangles": 178,
@@ -277,7 +313,7 @@
   {
     "file": "koi-pond",
     "title": "Koi pond",
-    "group": "Plaza",
+    "group": "Street and plaza",
     "source": "src/world/plaza.ts",
     "bytes": 20884,
     "triangles": 254,
@@ -293,20 +329,614 @@
     "clips": []
   },
   {
+    "file": "vending-machines",
+    "title": "Drinks and snacks",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 12020,
+    "triangles": 122,
+    "size": [
+      2.37,
+      2.71,
+      0.72
+    ],
+    "texture": [
+      128,
+      52
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-ramen",
+    "title": "Hot cans and ramen",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 18856,
+    "triangles": 216,
+    "size": [
+      2.32,
+      3.19,
+      0.87
+    ],
+    "texture": [
+      128,
+      64
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-umbrellas",
+    "title": "Umbrellas and dry socks",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 14900,
+    "triangles": 160,
+    "size": [
+      2.51,
+      2.93,
+      1.32
+    ],
+    "texture": [
+      128,
+      46
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-cat-food",
+    "title": "Cat food",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 11172,
+    "triangles": 172,
+    "size": [
+      2.3,
+      2.67,
+      0.76
+    ],
+    "texture": [
+      64,
+      87
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-ice-cream",
+    "title": "Ice cream",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 13752,
+    "triangles": 230,
+    "size": [
+      2.3,
+      3.31,
+      0.72
+    ],
+    "texture": [
+      128,
+      60
+    ],
+    "clips": []
+  },
+  {
+    "file": "vending-robot-parts",
+    "title": "Robot parts",
+    "group": "Vending machines",
+    "source": "src/world/vendingMachines.ts",
+    "bytes": 21188,
+    "triangles": 312,
+    "size": [
+      2.21,
+      2.99,
+      0.72
+    ],
+    "texture": [
+      64,
+      85
+    ],
+    "clips": []
+  },
+  {
+    "file": "street-cat",
+    "title": "Street cat",
+    "group": "Outside the shops",
+    "source": "src/world/StreetCats.ts",
+    "bytes": 15016,
+    "triangles": 252,
+    "size": [
+      0.3,
+      0.51,
+      0.49
+    ],
+    "texture": [
+      64,
+      33
+    ],
+    "clips": []
+  },
+  {
+    "file": "bicycle",
+    "title": "Bicycle",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 14016,
+    "triangles": 166,
+    "size": [
+      1.79,
+      1.01,
+      0.53
+    ],
+    "texture": [
+      32,
+      22
+    ],
+    "clips": []
+  },
+  {
+    "file": "menu-board",
+    "title": "Menu board",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 3096,
+    "triangles": 10,
+    "size": [
+      0.7,
+      0.95,
+      0.46
+    ],
+    "texture": [
+      32,
+      25
+    ],
+    "clips": []
+  },
+  {
+    "file": "shop-flag",
+    "title": "Shop flag",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 4564,
+    "triangles": 36,
+    "size": [
+      0.83,
+      2.62,
+      0.3
+    ],
+    "texture": [
+      32,
+      38
+    ],
+    "clips": []
+  },
+  {
+    "file": "plant",
+    "title": "Plant with lights",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 10592,
+    "triangles": 170,
+    "size": [
+      0.63,
+      1.39,
+      0.66
+    ],
+    "texture": [
+      64,
+      26
+    ],
+    "clips": []
+  },
+  {
+    "file": "flower-box",
+    "title": "Flower box",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 9488,
+    "triangles": 176,
+    "size": [
+      1.08,
+      0.65,
+      0.37
+    ],
+    "texture": [
+      64,
+      40
+    ],
+    "clips": []
+  },
+  {
+    "file": "beer-crates",
+    "title": "Beer crates",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 4000,
+    "triangles": 24,
+    "size": [
+      0.99,
+      0.6,
+      0.41
+    ],
+    "texture": [
+      32,
+      19
+    ],
+    "clips": []
+  },
+  {
+    "file": "stools",
+    "title": "Stools and a crate",
+    "group": "Outside the shops",
+    "source": "src/world/clutterModels.ts",
+    "bytes": 13868,
+    "triangles": 170,
+    "size": [
+      1.32,
+      0.59,
+      0.42
+    ],
+    "texture": [
+      32,
+      37
+    ],
+    "clips": []
+  },
+  {
+    "file": "claw-machine",
+    "title": "Claw machine",
+    "group": "Beside the venues",
+    "source": "src/world/yards/arcade.ts",
+    "bytes": 37400,
+    "triangles": 708,
+    "size": [
+      1.08,
+      2.22,
+      1.17
+    ],
+    "texture": [
+      128,
+      57
+    ],
+    "clips": []
+  },
+  {
+    "file": "capsule-machines",
+    "title": "Capsule machines",
+    "group": "Beside the venues",
+    "source": "src/world/yards/arcade.ts",
+    "bytes": 30708,
+    "triangles": 586,
+    "size": [
+      5.07,
+      3.58,
+      0.94
+    ],
+    "texture": [
+      128,
+      68
+    ],
+    "clips": []
+  },
+  {
+    "file": "dance-machine",
+    "title": "Dance machine",
+    "group": "Beside the venues",
+    "source": "src/world/yards/arcade.ts",
+    "bytes": 10900,
+    "triangles": 164,
+    "size": [
+      2.3,
+      2.48,
+      2.25
+    ],
+    "texture": [
+      64,
+      77
+    ],
+    "clips": []
+  },
+  {
+    "file": "photo-booth",
+    "title": "Photo booth",
+    "group": "Beside the venues",
+    "source": "src/world/yards/arcade.ts",
+    "bytes": 5704,
+    "triangles": 30,
+    "size": [
+      2.9,
+      2.72,
+      1.5
+    ],
+    "texture": [
+      128,
+      52
+    ],
+    "clips": []
+  },
+  {
+    "file": "oden-cart",
+    "title": "Oden cart",
+    "group": "Beside the venues",
+    "source": "src/world/yards/noodle.ts",
+    "bytes": 61280,
+    "triangles": 888,
+    "size": [
+      3.1,
+      2.53,
+      1.82
+    ],
+    "texture": [
+      128,
+      84
+    ],
+    "clips": []
+  },
+  {
+    "file": "noodle-table",
+    "title": "Table with stools",
+    "group": "Beside the venues",
+    "source": "src/world/yards/noodle.ts",
+    "bytes": 34396,
+    "triangles": 468,
+    "size": [
+      1.24,
+      0.96,
+      1.78
+    ],
+    "texture": [
+      64,
+      32
+    ],
+    "clips": []
+  },
+  {
+    "file": "loudspeakers",
+    "title": "Loudspeakers",
+    "group": "Beside the venues",
+    "source": "src/world/yards/club.ts",
+    "bytes": 28520,
+    "triangles": 358,
+    "size": [
+      4.57,
+      3.01,
+      1.06
+    ],
+    "texture": [
+      128,
+      64
+    ],
+    "clips": []
+  },
+  {
+    "file": "scooter",
+    "title": "Scooter",
+    "group": "Beside the venues",
+    "source": "src/world/yards/club.ts",
+    "bytes": 20184,
+    "triangles": 272,
+    "size": [
+      0.68,
+      1.34,
+      1.81
+    ],
+    "texture": [
+      64,
+      27
+    ],
+    "clips": []
+  },
+  {
+    "file": "parcel-lockers",
+    "title": "Parcel lockers",
+    "group": "Beside the venues",
+    "source": "src/world/yards/shop.ts",
+    "bytes": 12976,
+    "triangles": 124,
+    "size": [
+      5.2,
+      2.4,
+      1.11
+    ],
+    "texture": [
+      128,
+      52
+    ],
+    "clips": []
+  },
+  {
+    "file": "bike-shed",
+    "title": "Bike shed",
+    "group": "Beside the venues",
+    "source": "src/world/yards/shop.ts",
+    "bytes": 107524,
+    "triangles": 1682,
+    "size": [
+      6.26,
+      2.64,
+      2.09
+    ],
+    "texture": [
+      128,
+      89
+    ],
+    "clips": []
+  },
+  {
+    "file": "octopus-slide",
+    "title": "Octopus slide",
+    "group": "Beside the venues",
+    "source": "src/world/yards/apartment.ts",
+    "bytes": 80216,
+    "triangles": 1878,
+    "size": [
+      5.55,
+      3.69,
+      4.08
+    ],
+    "texture": [
+      256,
+      165
+    ],
+    "clips": []
+  },
+  {
+    "file": "spring-koi",
+    "title": "Spring koi",
+    "group": "Beside the venues",
+    "source": "src/world/yards/apartment.ts",
+    "bytes": 16152,
+    "triangles": 348,
+    "size": [
+      0.56,
+      0.96,
+      1.5
+    ],
+    "texture": [
+      64,
+      30
+    ],
+    "clips": []
+  },
+  {
+    "file": "cherry-tree",
+    "title": "Cherry tree",
+    "group": "Beside the venues",
+    "source": "src/world/yards/apartment.ts",
+    "bytes": 52304,
+    "triangles": 1080,
+    "size": [
+      4.75,
+      4.54,
+      4.75
+    ],
+    "texture": [
+      128,
+      142
+    ],
+    "clips": []
+  },
+  {
+    "file": "washing-line",
+    "title": "Washing line",
+    "group": "Beside the venues",
+    "source": "src/world/yards/apartment.ts",
+    "bytes": 23468,
+    "triangles": 352,
+    "size": [
+      3.86,
+      2.08,
+      0.38
+    ],
+    "texture": [
+      64,
+      42
+    ],
+    "clips": []
+  },
+  {
+    "file": "sunflowers",
+    "title": "Sunflowers",
+    "group": "Beside the venues",
+    "source": "src/world/yards/apartment.ts",
+    "bytes": 14168,
+    "triangles": 186,
+    "size": [
+      1.84,
+      2.21,
+      0.8
+    ],
+    "texture": [
+      64,
+      34
+    ],
+    "clips": []
+  },
+  {
+    "file": "televisions",
+    "title": "Heap of televisions",
+    "group": "Beside the venues",
+    "source": "src/world/yards/hacker.ts",
+    "bytes": 32120,
+    "triangles": 486,
+    "size": [
+      5.07,
+      4.11,
+      1.34
+    ],
+    "texture": [
+      128,
+      57
+    ],
+    "clips": []
+  },
+  {
+    "file": "sofa",
+    "title": "Sofa",
+    "group": "Beside the venues",
+    "source": "src/world/yards/hacker.ts",
+    "bytes": 20172,
+    "triangles": 246,
+    "size": [
+      2.53,
+      2.27,
+      1.89
+    ],
+    "texture": [
+      128,
+      39
+    ],
+    "clips": []
+  },
+  {
+    "file": "server-racks",
+    "title": "Server racks",
+    "group": "Beside the venues",
+    "source": "src/world/yards/hacker.ts",
+    "bytes": 23536,
+    "triangles": 372,
+    "size": [
+      3.12,
+      2.82,
+      1.9
+    ],
+    "texture": [
+      128,
+      45
+    ],
+    "clips": []
+  },
+  {
+    "file": "radio-mast",
+    "title": "Radio mast",
+    "group": "Beside the venues",
+    "source": "src/world/yards/hacker.ts",
+    "bytes": 64712,
+    "triangles": 919,
+    "size": [
+      1.84,
+      7.87,
+      1.55
+    ],
+    "texture": [
+      32,
+      12
+    ],
+    "clips": []
+  },
+  {
     "file": "shopfront-noodle",
     "title": "Neon Noodles",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 62976,
-    "triangles": 710,
+    "bytes": 99988,
+    "triangles": 1168,
     "size": [
       20,
       9.5,
       5.45
     ],
     "texture": [
-      516,
-      377
+      512,
+      507
     ],
     "clips": []
   },
@@ -315,16 +945,16 @@
     "title": "Pixel Palace",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 22372,
-    "triangles": 62,
+    "bytes": 56004,
+    "triangles": 470,
     "size": [
       20,
       9.5,
       5.2
     ],
     "texture": [
-      516,
-      377
+      512,
+      503
     ],
     "clips": []
   },
@@ -333,16 +963,16 @@
     "title": "Null Space",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 18172,
-    "triangles": 62,
+    "bytes": 97076,
+    "triangles": 1130,
     "size": [
       20,
       9.5,
       5.2
     ],
     "texture": [
-      516,
-      377
+      512,
+      514
     ],
     "clips": []
   },
@@ -351,16 +981,16 @@
     "title": "24/7 Mart",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 19804,
-    "triangles": 62,
+    "bytes": 49268,
+    "triangles": 470,
     "size": [
       20,
       9.5,
       5.2
     ],
     "texture": [
-      516,
-      377
+      512,
+      495
     ],
     "clips": []
   },
@@ -369,16 +999,16 @@
     "title": "Home / 08",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 18900,
-    "triangles": 62,
+    "bytes": 47736,
+    "triangles": 400,
     "size": [
       20,
       9.5,
       5.2
     ],
     "texture": [
-      516,
-      377
+      512,
+      492
     ],
     "clips": []
   },
@@ -387,16 +1017,16 @@
     "title": "Afterglow",
     "group": "Shopfronts",
     "source": "src/world/venueFronts.ts",
-    "bytes": 15328,
-    "triangles": 62,
+    "bytes": 47492,
+    "triangles": 440,
     "size": [
       20,
       9.5,
       5.2
     ],
     "texture": [
-      516,
-      377
+      512,
+      499
     ],
     "clips": []
   },

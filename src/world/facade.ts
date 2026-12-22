@@ -1,11 +1,11 @@
 /**
- * The facade grid, shared by the tower shader (which paints windows, shops
- * and signs) and the 3D facade details (which hang sills, AC units,
- * balconies, awnings and fire escapes on that same grid).
+ * The facade grid, shared by the tower shader (which paints the windows) and
+ * the 3D facade details (which hang sills, AC units, balconies, signs and
+ * fire escapes on that same grid).
  *
  * Both sides make their random choices with the same 32-bit integer hash
- * (PCG), so the GPU and the CPU agree exactly on, say, which street bays are
- * shops: integer maths is bit-identical in GLSL ES 3.0 and in JavaScript,
+ * (PCG), so the GPU and the CPU agree exactly on, say, which windows have an
+ * AC unit: integer maths is bit-identical in GLSL ES 3.0 and in JavaScript,
  * unlike the usual fract(sin()) float hashes. Pure module, no three.js.
  */
 
@@ -14,7 +14,7 @@ export const FACADE = {
   texels: 16,
   /** Storey height of the upper floors. */
   floorH: 3.2,
-  /** Height of the street-level storey (shops, shutters, sign band). */
+  /** Height of the street-level storey (shops, and the boards over them). */
   groundH: 4.4,
   /** Corner pillar width; window bays fill the face between the pillars. */
   pillar: 0.5,
@@ -26,13 +26,6 @@ export const FACADE = {
   winTop: 0.55,
   /** No upper-floor windows this close to the roof (the cornice band). */
   roofBand: 0.7,
-  /** Street-level shop window (from the ground) and the neon sign band above it. */
-  shopBottom: 0.2,
-  shopTop: 3.0,
-  signBottom: 3.2,
-  signTop: 3.9,
-  /** Share of street bays that are shops (the rest are rolling shutters). */
-  shopChance: 0.62,
   /** Share of windows with an AC unit hanging under them. */
   acChance: 0.2,
   /** Window sills are modelled up to this height (above it they're too small to see). */
@@ -46,12 +39,10 @@ export const DETAILED_BIT = 16;
 export const SALT = {
   style: 1,
   shade: 2,
-  shop: 3,
   ac: 4,
   faceKind: 5,
   balconyBay: 6,
   balconyFloor: 7,
-  awning: 8,
   fireSide: 9,
   pipe: 10,
   planter: 11,
@@ -129,6 +120,6 @@ export function upperFloors(top: number): number {
 export function towerStyle(seed: number): { style: number; shade: number } {
   return {
     style: Math.floor(facadeHash(seed, 0, 0, 0, SALT.style) * 4),
-    shade: 0.75 + 0.5 * facadeHash(seed, 0, 0, 0, SALT.shade),
+    shade: 0.8 + 0.4 * facadeHash(seed, 0, 0, 0, SALT.shade),
   };
 }

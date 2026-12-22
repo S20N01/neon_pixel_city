@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld } from '../src/core/Collision';
 import { Rng } from '../src/core/rng';
-import { generateCity, groundHeight, LOOP_SIDE, loopPoint, SIDEWALK_HEIGHT } from '../src/world/cityLayout';
+import { generateCity, groundHeight, LOOP_SIDE, loopPoint, SIDEWALK_HEIGHT, WALK_SPREAD, type VendingKind } from '../src/world/cityLayout';
+import { MACHINES, vendingModel } from '../src/world/vendingMachines';
 import { LANDMARKS, PLAYER } from '../src/config';
 
 const worldFor = (layout = generateCity()): CollisionWorld => {
@@ -41,14 +42,6 @@ describe('CollisionWorld', () => {
     const p = { x: 9, z: 0 };
     expect(w.resolveCircle(p, 0.5)).toBe(false);
     expect(p.x).toBeCloseTo(4.5);
-  });
-
-  it('reports the fraction of a segment before a tall box', () => {
-    const w = new CollisionWorld();
-    w.add({ minX: 4, minZ: -1, maxX: 6, maxZ: 1, maxY: 3 });
-    expect(w.segmentFraction(0, 1, 0, 10, 1, 0)).toBeLessThan(0.45);
-    // Passing over the top is not occluded.
-    expect(w.segmentFraction(0, 5, 0, 10, 5, 0)).toBe(1);
   });
 });
 
@@ -95,13 +88,12 @@ describe('generateCity', () => {
     }
   });
 
-  it('puts steam vents on open road and banners above head height', () => {
+  it('puts steam vents on open road', () => {
     expect(layout.vents.length).toBeGreaterThan(4);
     for (const v of layout.vents) {
       expect(world.pointBlocked(v.x, v.z)).toBe(false);
       expect(layout.blocks.some(b => v.x > b.minX && v.x < b.maxX && v.z > b.minZ && v.z < b.maxZ)).toBe(false);
     }
-    for (const b of layout.banners) expect(b.y - b.h / 2).toBeGreaterThan(2.5);
   });
 });
 
@@ -119,6 +111,24 @@ describe('street furniture', () => {
     expect(layout.vending.length).toBeGreaterThan(10);
   });
 
+  it('varies the vending machines', () => {
+    for (const kind of Object.keys(MACHINES)) expect(layout.vending.filter(v => v.kind === kind).length, kind).toBeGreaterThan(1);
+    // The nearest other set always sells something else.
+    for (const v of layout.vending) {
+      const [next] = layout.vending.filter(o => o !== v).sort((a, b) => Math.hypot(a.x - v.x, a.z - v.z) - Math.hypot(b.x - v.x, b.z - v.z));
+      expect(next!.kind).not.toBe(v.kind);
+    }
+  });
+
+  it.each(Object.keys(MACHINES) as VendingKind[])('keeps the %s vending machines inside what you bump into', kind => {
+    const at = vendingModel(kind).geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      if (at.getY(i) > 1.9) continue;
+      expect(Math.abs(at.getX(i))).toBeLessThan(1.3);
+      expect(Math.abs(at.getZ(i))).toBeLessThan(0.6);
+    }
+  });
+
   it('stands clear of lamps and of each other', () => {
     const things = [...layout.lamps.map(l => ({ x: l.x, z: l.z, r: 0.2 })), ...layout.props.map(p => ({ x: p.x, z: p.z, r: p.kind === 'shelter' ? 1.9 : 0.4 }))];
     let touching = 0;
@@ -133,7 +143,7 @@ describe('street furniture', () => {
     for (const b of layout.blocks) {
       for (let s = 0; s < LOOP_SIDE * 4; s += 0.25) {
         const [x, z, tx, tz] = loopPoint(b, s);
-        for (const lane of [-0.45, 0, 0.45]) if (world.pointBlocked(x + tz * lane, z - tx * lane)) blocked++;
+        for (const lane of [-WALK_SPREAD, 0, WALK_SPREAD]) if (world.pointBlocked(x + tz * lane, z - tx * lane)) blocked++;
       }
     }
     expect(blocked).toBe(0);

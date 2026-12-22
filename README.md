@@ -19,7 +19,7 @@ This is also a repo to learn from. We wrote down what we used and why, and which
 | What | Why |
 | --- | --- |
 | [three.js](https://threejs.org/) | Our first try was a flat city seen from above, made with Phaser. We wanted real depth, and three.js draws 3D in the browser and lets us write our own shaders. |
-| Our own shaders | A shader is a small program that runs on the graphics card. Ours paint the walls, the wet road, the outlines and the rain. The skyline has about 82,000 windows, far too many to build as models. |
+| Our own shaders | A shader is a small program that runs on the graphics card. Ours paint the walls, the wet road, the outlines and the rain. The skyline has about 70,000 windows, far too many to build as models. |
 | Models and pictures made in code | The download stays small, everything has the same pixel size, and there are no licences to keep track of. |
 | [TypeScript](https://www.typescriptlang.org/), strict | It finds mistakes before the game runs. If we add a shop and forget its room, the build fails. |
 | [Vite](https://vite.dev/) | It shows a change in the browser as soon as we save. For the finished game it splits the code, so the rooms can load later. |
@@ -55,7 +55,7 @@ In between there are bigger pixels, light in flat bands, dark outlines, a road t
 
 [![Twelve of the models: courier, cars, lamps, a noodle shop, koi](docs/images/models.webp)](https://neon-pixel-city.vercel.app/models/)
 
-There are 23 of them, and you may use them in your own projects. Take them from the [model page](https://neon-pixel-city.vercel.app/models/) or the [models](models) folder. They are `.glb` files, which Blender, Godot, Unity, Unreal and three.js can read.
+There are 58 of them, and you may use them in your own projects. Take them from the [model page](https://neon-pixel-city.vercel.app/models/) or the [models](models) folder. They are `.glb` files, which Blender, Godot, Unity, Unreal and three.js can read.
 
 [The model guide](docs/3d-models.md) shows how to make your own, in code or by hand, and where to find free ones.
 

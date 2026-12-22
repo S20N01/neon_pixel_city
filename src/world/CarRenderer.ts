@@ -5,7 +5,8 @@
  */
 import * as THREE from 'three';
 import { NEON, NEON_KEYS } from '../config';
-import { createPaintedMaterial, type TowerUniforms } from '../render/materials';
+import type { CityUniforms } from '../render/cityLight';
+import { createPaintedMaterial } from '../render/paintedMaterial';
 import { createLightPoolMaterial, createShadowMaterial } from '../render/wetGround';
 import type { Car, RoadTraffic } from '../sim/roadTraffic';
 import { buildCarModel, type CarKind } from './carModels';
@@ -30,7 +31,7 @@ export class CarRenderer {
   private readonly prevV: Float32Array;
   private readonly m = new THREE.Matrix4();
 
-  constructor(private readonly traffic: RoadTraffic, tower: TowerUniforms) {
+  constructor(private readonly traffic: RoadTraffic, tower: CityUniforms) {
     const n = traffic.cars.length;
     this.prevV = new Float32Array(n);
     this.matrices = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(THREE.DynamicDrawUsage);

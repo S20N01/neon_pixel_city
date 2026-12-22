@@ -49,6 +49,8 @@ export interface Look {
   pose?: Pose;
   /** A cat instead of a person, in the colours of `top` (fur), `hair` (stripes) and `shoes` (paws and bib). */
   cat?: 'walk' | 'sit' | 'sleep';
+  /** Cat ears on the hood, a white yoke, and a box with a face on the back: the outfit of src/courier. */
+  courier?: true;
   apron?: number;
   headband?: number;
   headphones?: number;
@@ -56,7 +58,7 @@ export interface Look {
 
 /** Variant 0 is the player courier; the rest are townsfolk. */
 export const LOOKS: Look[] = [
-  { skin: 0xf0b48a, hair: 0x2a1d3a, style: 'hood', top: 0x6a46b8, longCoat: false, pants: 0x1f2547, shoes: 0xe8e6f0, trim: 0xf04fa8, visor: true, backpack: true, mask: false },
+  { skin: 0xffb890, hair: 0x35235c, style: 'hood', top: 0x944fe0, longCoat: false, pants: 0x2f3468, shoes: 0xf6f2ff, trim: 0xff5fae, visor: false, backpack: false, mask: false, courier: true },
   { skin: 0xe9a57e, hair: 0xf04fa8, style: 'bun', top: 0x2f5a6a, longCoat: true, pants: 0x23263f, shoes: 0x3a2a2a, trim: 0x42e8e0, visor: false, backpack: false, mask: false },
   { skin: 0x9a6648, hair: 0x15121c, style: 'short', top: 0xb8483e, longCoat: false, pants: 0x2a2d52, shoes: 0x15121c, trim: 0xf8df5b, visor: false, backpack: true, mask: true },
   { skin: 0xf3c7a1, hair: 0xd8d2e8, style: 'long', top: 0x3b2c4a, longCoat: true, pants: 0x15182c, shoes: 0x9b5de5, trim: 0x9b5de5, visor: false, backpack: false, mask: false },
@@ -176,6 +178,21 @@ function poseArms(f: Frame, look: Look, pose: Pose, dir: number, frame: number, 
   } else {
     f.rect(4, y, 2, 7, sleeve, P.arm);
     f.rect(18, raised ? y - 1 : y, 2, raised ? 6 : 7, sleeve, P.arm);
+  }
+}
+
+/** The courier's box, seen from behind or from the side. The face on it is lit. */
+function paintBox(f: Frame, dir: number, top: number): void {
+  const [yellow, lid, screen] = [0xffb31f, 0xff9a2e, 0x1c1732];
+  if (dir === 1) {
+    f.rect(5, top + 11, 14, 12, yellow, P.pack), f.rect(5, top + 10, 14, 2, lid, P.trim);
+    f.rect(6, top + 13, 12, 9, screen, P.face);
+    for (const x of [8, 14]) f.rect(x, top + 14, 2, 3, NEON.cyan, P.face, true);
+    f.rect(10, top + 20, 4, 1, NEON.cyan, P.face, true), f.px(9, top + 19, NEON.cyan, P.face, true), f.px(14, top + 19, NEON.cyan, P.face, true);
+  } else if (dir === 2) {
+    f.rect(2, top + 11, 7, 12, yellow, P.pack), f.rect(2, top + 10, 7, 2, lid, P.trim);
+    f.rect(1, top + 13, 1, 9, screen, P.face);
+    f.rect(5, top + 14, 1, 3, screen, P.pack), f.rect(4, top + 16, 1, 3, screen, P.pack);
   }
 }
 
@@ -329,6 +346,11 @@ function paint(look: Look, dir: number, frame: number): Frame {
     if (look.backpack) f.rect(tx - 2, top + 13, 3, 9, 0x23264a, P.pack);
   }
 
+  if (look.courier) {
+    f.rect(tx, top + 12, tw, 3, 0xf1eaff, P.torso), f.rect(tx, top + 15, tw, 1, look.trim, P.trim);
+    if (dir === 2) paintBox(f, dir, top);
+  }
+
   if (look.apron !== undefined) {
     if (dir === 1) f.rect(tx, top + 19, tw, 1, look.apron, P.torso);
     else f.rect(dir === 0 ? 8 : 12, top + 14, dir === 0 ? 8 : 4, coatEnd + 3 - top - 14, look.apron, P.torso);
@@ -351,6 +373,8 @@ function paint(look: Look, dir: number, frame: number): Frame {
     f.rect(18, top + 22 + ay(-1), 2, 2, look.skin, P.hand);
   }
 
+  if (look.courier && dir === 1) paintBox(f, dir, top);
+
   // ── Head ────────────────────────────────────────────
   const hx = dir === 2 ? 8 : 7;
   const hw = dir === 2 ? 10 : 10;
@@ -368,7 +392,7 @@ function paint(look: Look, dir: number, frame: number): Frame {
   }
 
   // ── Hair / headwear ─────────────────────────────────
-  const hair = look.style === 'hood' ? look.top : look.hair;
+  const hair = look.courier ? 0xac78ff : look.style === 'hood' ? look.top : look.hair;
   const hp = P.hair;
   switch (look.style) {
     case 'hood':
@@ -377,7 +401,14 @@ function paint(look: Look, dir: number, frame: number): Frame {
       f.rect(hx + hw - 1, top + 3, 2, 8, hair, hp);
       if (dir === 1) f.rect(hx - 1, top, hw + 2, 11, hair, hp);
       if (dir === 2) f.rect(hx - 1, top, 5, 11, hair, hp);
-      f.rect(hx, top + 1, hw, 1, look.trim, P.trim, true);
+      if (look.courier) {
+        // Ears, pink inside, and a strand of hair in the face.
+        for (const [x, tip] of dir === 2 ? [[hx + 2, 1]] as const : [[hx - 1, 0], [hx + hw - 2, 2]] as const) {
+          f.rect(x, top - 1, 3, 2, hair, hp), f.px(x + tip, top - 2, hair, hp);
+          if (dir === 0) f.px(x + 1, top, look.trim, P.trim);
+        }
+        if (dir === 0) f.rect(hx + 1, top + 3, hw - 2, 1, look.hair, P.face), f.rect(hx + 5, top + 3, 2, 2, look.trim, P.face);
+      } else f.rect(hx, top + 1, hw, 1, look.trim, P.trim, true);
       break;
     case 'cap':
       f.rect(hx, top, hw, 3, hair, hp);

@@ -7,11 +7,16 @@
  * appears exactly where and when a visible drop reaches the ground: rings in
  * the puddles, small crowns on asphalt and paving, nothing indoors and
  * nothing under the courier's umbrella.
+ *
+ * The streaks belong in `air`, which is drawn after the lens blur: they
+ * write no depth, so the lens would smear them like whatever is behind them.
  */
 import * as THREE from 'three';
 import { CITY } from '../config';
 import { Rng } from '../core/rng';
-import { POOL_LIGHTS, type TowerUniforms } from '../render/materials';
+import { POOL_LIGHTS, type CityUniforms } from '../render/cityLight';
+import { PUDDLE_GLSL } from '../render/puddles';
+import { SCENE_DEPTH, SCENE_DEPTH_GLSL } from '../render/sceneDepth';
 import { SIDEWALK_HEIGHT, WATER_LEVEL, type CityLayout } from './cityLayout';
 
 /** Shared by streaks and splashes: where a drop is, and where the umbrella keeps things dry. */
@@ -26,11 +31,26 @@ const DROP_GLSL = /* glsl */ `
   /** The drop pattern repeats; this picks the copy around the player. */
   vec2 nearby(vec2 p) { return mod(p - uCenter.xz + uBox.xz * 0.5, uBox.xz) + uCenter.xz - uBox.xz * 0.5; }`;
 
+/** Water has no colour of its own: it takes on the neon nearby. */
+const GLINT_GLSL = /* glsl */ `
+  uniform vec3 uLightPos[${POOL_LIGHTS}];
+  uniform vec3 uLightColor[${POOL_LIGHTS}];
+  uniform float uLightRange[${POOL_LIGHTS}];
+  vec3 glint(vec3 at, vec3 own, float gain) {
+    for (int i = 0; i < ${POOL_LIGHTS}; i++) {
+      float near = clamp(1.0 - distance(uLightPos[i], at) / uLightRange[i], 0.0, 1.0);
+      own += uLightColor[i] * near * near * gain;
+    }
+    return own;
+  }`;
+
 const STREAK_VERT = /* glsl */ `
   attribute vec3 aOffset;
   attribute float aEnd;
   varying float vEnd;
+  varying vec4 vColor;
   ${DROP_GLSL}
+  ${GLINT_GLSL}
   void main() {
     vec3 p;
     p.xz = nearby(vec2(aOffset.x + uTime * DRIFT, aOffset.z));
@@ -39,13 +59,25 @@ const STREAK_VERT = /* glsl */ `
     // The streak trails up and back from the drop, along its path.
     p.xy += aEnd * vec2(-0.072, 0.9);
     vEnd = aEnd;
-    gl_Position = dry ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
+    vec4 view = viewMatrix * vec4(p, 1.0);
+    // Faint close to the lens, where one line crosses half the picture, and faint again far away.
+    float far = -view.z;
+    float seen = mix(0.3, 1.0, smoothstep(3.0, 11.0, far)) * (1.0 - 0.65 * smoothstep(18.0, 44.0, far));
+    // A few heavy drops among many light ones.
+    seen *= fract(aOffset.z * 7.7) > 0.8 ? 1.0 : 0.5;
+    vColor = vec4(glint(p, vec3(0.42, 0.56, 0.9), 0.9), seen);
+    gl_Position = dry ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * view;
   }`;
 
 const STREAK_FRAG = /* glsl */ `
   uniform float uOpacity;
   varying float vEnd;
-  void main() { gl_FragColor = vec4(0.55, 0.75, 1.0, uOpacity * (0.4 + 0.6 * vEnd)); }`;
+  varying vec4 vColor;
+  ${SCENE_DEPTH_GLSL}
+  void main() {
+    if (hidden()) discard;
+    gl_FragColor = vec4(vColor.rgb, vColor.a * uOpacity * (0.25 + 0.75 * vEnd));
+  }`;
 
 /**
  * Splashes are point sprites snapped to whole render pixels, so they read as
@@ -53,9 +85,7 @@ const STREAK_FRAG = /* glsl */ `
  */
 const SPLASH_VERT = /* glsl */ `
   uniform vec4 uViewport;
-  uniform vec3 uLightPos[${POOL_LIGHTS}];
-  uniform vec3 uLightColor[${POOL_LIGHTS}];
-  uniform float uLightRange[${POOL_LIGHTS}];
+  ${GLINT_GLSL}
   flat varying vec2 vCentre;
   flat varying vec3 vColor;
   /** Age 0..1, radius in pixels, kind (0 crown, 1 ripple, 2 droplet), random. */
@@ -80,12 +110,7 @@ const SPLASH_VERT = /* glsl */ `
     vLook = vec4(age, r, kind, seed);
     // Rings lie flat: the steeper the camera looks down, the rounder they are.
     vSquash = abs(viewMatrix[1][2]);
-    vec3 lit = vec3(0.4, 0.5, 0.74);
-    for (int i = 0; i < ${POOL_LIGHTS}; i++) {
-      float near = clamp(1.0 - distance(uLightPos[i], at) / uLightRange[i], 0.0, 1.0);
-      lit += uLightColor[i] * near * near * 0.6;
-    }
-    vColor = min(lit, vec3(1.0)) * (1.0 - smoothstep(30.0, 62.0, -view.z));
+    vColor = min(glint(at, vec3(0.36, 0.46, 0.72), 0.6), vec3(1.0)) * (1.0 - smoothstep(26.0, 50.0, -view.z));
   }`;
 
 const SPLASH_FRAG = /* glsl */ `
@@ -94,9 +119,15 @@ const SPLASH_FRAG = /* glsl */ `
   flat varying vec3 vColor;
   flat varying vec4 vLook;
   flat varying float vSquash;
-  /** One-pixel ellipse of half-width \`a\` around the centre. */
+  /**
+   * One-pixel ellipse of half-width \`a\` around the centre. Seen from too flat
+   * an angle to be one, it is only its two ends: a closed shape three pixels
+   * high looks like a digit.
+   */
   float ring(vec2 p, float a) {
-    vec2 r = vec2(a, max(0.8, a * vSquash));
+    float b = a * vSquash;
+    if (b < 1.5) return p.y == 0.0 ? step(abs(abs(p.x) - a), 0.5 + a * 0.18) : 0.0;
+    vec2 r = vec2(a, b);
     float d = length(p / r);
     float slope = length(p / (r * r)) / max(d, 1e-3);
     return step(abs(d - 1.0), 0.55 * slope);
@@ -116,11 +147,11 @@ const SPLASH_FRAG = /* glsl */ `
       float second = r * 0.65 * (age - 0.2);
       if (second > 1.8) on = max(on, ring(p, second) * (1.0 - age) * 0.8);
     } else {
-      // A quick crown: a small ring and three droplets thrown up.
-      on = ring(p, max(1.0, r * 0.75 * grow)) * (1.0 - age) * 0.7;
-      for (int i = 0; i < 3; i++) {
-        float side = float(i) - 1.0 + (fract(vLook.w * (7.3 + float(i) * 3.1)) - 0.5) * 0.7;
-        vec2 drop = vec2(side * r * age, r * 5.0 * age * (1.0 - age) * (i == 1 ? 1.0 : 0.65));
+      // A quick crown: droplets thrown up to both sides from where the drop hit.
+      on = age < 0.4 ? step(abs(p.x), 1.0) * step(abs(p.y), 0.0) * 0.6 : 0.0;
+      for (float side = -1.0; side < 2.0; side += 2.0) {
+        float reach = 0.7 + 0.6 * fract(vLook.w * (9.1 + side * 3.7));
+        vec2 drop = vec2(side * r * reach * age, r * 4.2 * reach * age * (1.0 - age));
         if (p == floor(drop + 0.5)) on = 1.0 - age * 0.6;
       }
     }
@@ -132,9 +163,9 @@ const SPLASH_FRAG = /* glsl */ `
 const IMPACT_VERT = /* glsl */ `
   attribute vec3 aOffset;
   uniform float uAmount;
-  uniform sampler2D uPuddles;
   /** Street grid: origin, pitch, half road width, block size. */
   uniform vec4 uGrid;
+  ${PUDDLE_GLSL}
   /** Plaza: x, z, radius of the pond. */
   uniform vec3 uPlaza;
   ${DROP_GLSL}
@@ -154,14 +185,15 @@ const IMPACT_VERT = /* glsl */ `
     float pool = length(fromPlaza);
 
     float y = inset > 0.0 ? ${SIDEWALK_HEIGHT.toFixed(2)} : 0.0;
-    // The road's puddle map: dark blotches are water. So is the pond.
-    bool ripple = pool < uPlaza.z || (inset <= 0.0 && textureLod(uPuddles, vec2(q.x + 800.0, 800.0 - q.y) / 22.0, 0.0).g < 0.3);
+    bool ripple = pool < uPlaza.z || (inset <= 0.0 && dryness(q) < WATER_LINE);
     if (pool < uPlaza.z) y = ${WATER_LEVEL.toFixed(2)};
 
     float life = ripple ? 0.75 : 0.3;
     bool indoors = inset > ${CITY.sidewalk.toFixed(1)} && !plaza;
     bool rim = pool > uPlaza.z - 0.2 && pool < uPlaza.z + 0.6;
-    if (since > life || indoors || rim || seed > uAmount || distance(q, uDry.xy) < uDry.z) {
+    // Not every drop makes a splash worth drawing.
+    bool lost = fract(aOffset.x * 9.73) > (ripple ? 0.6 : 0.42);
+    if (since > life || indoors || rim || lost || seed > uAmount || distance(q, uDry.xy) < uDry.z) {
       hide();
       return;
     }
@@ -192,7 +224,10 @@ const KICK_COUNT = 96;
 const DROPLETS_PER_STEP = 7;
 
 export class Rain {
+  /** Splashes: part of the street. */
   readonly group = new THREE.Group();
+  /** Falling drops: in front of the finished picture. */
+  readonly air = new THREE.Scene();
   private readonly drop = {
     uTime: { value: 0 },
     uCenter: { value: new THREE.Vector3() },
@@ -211,10 +246,10 @@ export class Rain {
   private lastKick = -1e3;
 
   /**
-   * @param puddles the road's puddle map (dark = water), so ripples appear on the painted puddles
+   * @param puddles where the road is under water (see puddles.ts)
    * @param grid street grid: origin, pitch, half road width, block size
    */
-  constructor(layout: CityLayout, puddles: THREE.Texture, grid: THREE.Vector4, tower: TowerUniforms, count = 5200) {
+  constructor(layout: CityLayout, puddles: THREE.Texture, grid: THREE.Vector4, tower: CityUniforms, count = 5200) {
     const rng = new Rng(3);
     const box = this.drop.uBox.value;
     const drops = new Float32Array(count * 3);
@@ -238,13 +273,14 @@ export class Rain {
       streakGeo,
       new THREE.ShaderMaterial({
         transparent: true,
+        depthTest: false,
         depthWrite: false,
-        uniforms: { ...this.drop, uOpacity: this.streakOpacity },
+        uniforms: { ...this.drop, ...SCENE_DEPTH, uOpacity: this.streakOpacity, uLightPos: tower.uLightPos, uLightColor: tower.uLightColor, uLightRange: tower.uLightRange },
         vertexShader: STREAK_VERT,
         fragmentShader: STREAK_FRAG,
       }),
     );
-    streakMesh.renderOrder = 10;
+    this.air.add(streakMesh);
 
     const splashUniforms = {
       uOpacity: this.splashOpacity,
@@ -294,10 +330,10 @@ export class Rain {
       // Splashes are drawn on the render grid, whatever size it is right now.
       points.onBeforeRender = gl => void gl.getCurrentViewport(this.viewport.value);
     }
+    this.group.add(impacts, this.kicks);
     for (const part of [streakMesh, impacts, this.kicks]) {
       part.frustumCulled = false;
       part.matrixAutoUpdate = false;
-      this.group.add(part);
     }
   }
 
@@ -311,7 +347,8 @@ export class Rain {
     this.drop.uCenter.value.copy(player).setY(player.y + 10);
     // The umbrella opens at the same rain level (see Player.setRain).
     this.drop.uDry.value.set(player.x, player.z, amount > 0.3 ? 0.8 : 0, player.y + 1.9);
-    this.streakOpacity.value = 0.3 * amount;
+    this.air.visible = amount > 0.01;
+    this.streakOpacity.value = 0.5 * amount;
     this.splashOpacity.value = 0.6 * amount;
     this.amount.value = amount;
     this.kicks.visible = time - this.lastKick < 1;

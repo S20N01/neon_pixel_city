@@ -11,6 +11,8 @@
  * so turning the camera re-orients every sprite with zero CPU work.
  */
 import * as THREE from 'three';
+import { calmLamps } from './cityLight';
+import { injectCutaway } from './cutaway';
 import type { SpriteAtlas } from './sprites';
 
 export interface SpriteBatchOptions {
@@ -130,6 +132,8 @@ export class SpriteBatch {
         '#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uLift;\ndiffuseColor.rgb *= uLit;',
       );
+      calmLamps(shader);
+      injectCutaway(shader, 'prop');
     };
     this.material.customProgramCacheKey = () => 'sprite-batch';
 

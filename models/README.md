@@ -1,6 +1,6 @@
 # Models
 
-23 models from Neon Pixel City as `.glb` files. [Look at them in 3D](https://neon-pixel-city.vercel.app/models/) before you download any.
+58 models from Neon Pixel City as `.glb` files. [Look at them in 3D](https://neon-pixel-city.vercel.app/models/) before you download any.
 
 They open in Blender (File > Import > glTF 2.0), Godot, Unreal, Unity (install the glTFast package first) and three.js.
 

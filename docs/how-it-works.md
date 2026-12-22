@@ -31,7 +31,7 @@ The graphics card works in a slightly different order. It draws the mirror pictu
 | Step | File |
 | --- | --- |
 | Number of rows, outlines, glow, lens, film | [`src/render/Renderer.ts`](../src/render/Renderer.ts) |
-| Light bands on walls, cars and street furniture | [`src/render/materials.ts`](../src/render/materials.ts) |
+| Light bands on walls, cars and street furniture | [`src/render/cityLight.ts`](../src/render/cityLight.ts) |
 | Mirror, puddles, light on the ground | [`src/render/wetGround.ts`](../src/render/wetGround.ts) |
 
 ## Painted in code
@@ -42,13 +42,14 @@ There are no image files in the game. When it starts, code paints every surface 
 | --- | --- |
 | 0 | takes the colour of the object, so one picture is enough for cars of any colour |
 | 128 | nothing special, it is lit like any surface |
-| 129 to 253 | glows, at most three times as bright as its colour |
+| 129 to 245 | glows, at most three times as bright as its colour |
+| 246 to 253 | blinks, or flickers like a broken tube |
 | 254 | scrolls like an LED sign |
 | 255 | is animated by the shader: brake lights, screens, flickering tubes |
 
 [`Modeller`](../src/render/Modeller.ts) builds shapes with few triangles and wraps them in these pictures. It packs all pictures of a thing onto one sheet, so a vending machine, or a whole room, is one mesh with one texture. How you make a model with it yourself is in [the model guide](3d-models.md).
 
-The house walls work differently. A shader calculates their bricks, curtains, lit rooms and flickering TVs for every pixel, because the skyline has about 82,000 windows. Only what sticks out is a model: about 9,500 sills, balconies, fire escapes, AC units, pipes and water tanks. The shader and the models use the same grid and the same random numbers, so an AC unit always hangs under a window.
+The house walls work differently. A shader calculates their bricks, curtains, lit rooms and flickering TVs for every pixel, because the skyline has about 70,000 windows. Only what sticks out is a model: about 9,400 sills, balconies, fire escapes, AC units, pipes and water tanks. The shader and the models use the same grid and the same random numbers, so an AC unit always hangs under a window.
 
 ## The rules of the city
 
@@ -66,7 +67,7 @@ All of this is in [`src/sim/`](../src/sim) and [`src/world/cityLayout.ts`](../sr
 ## Speed
 
 - A few big pixels are cheaper than many small ones. In a 720p window we draw a quarter of the pixels.
-- Things that look alike are drawn together. About 14,000 objects take only 70 calls to the graphics card (this is called instancing), and each crowd is one of them.
+- Things that look alike are drawn together. About 16,000 objects take 200 to 300 calls to the graphics card, the mirror included (this is called instancing), and each crowd is one of them.
 - A model is one mesh. The courier, umbrella included, is a single call, and a whole room takes about 40.
 - The mirror picture leaves out the small details on the walls, which you couldn't make out in a puddle.
 - Exactly three lights are real. They move to the neon signs that matter most where you stand.
@@ -78,18 +79,18 @@ We measured this in a 1280 × 720 window on a computer without a separate graphi
 
 | | Street | Title screen | Rooms |
 | --- | --- | --- | --- |
-| Graphics card | 4.1 to 4.8 ms | 5.1 ms | 2.1 to 2.4 ms |
-| Processor | 4.6 to 5.1 ms | 4.7 ms | 0.4 to 1.6 ms |
-| Draw calls | 152 to 159 | 171 to 187 | 41 to 46 |
-| Triangles | 424,000 | 425,000 | 12,000 to 18,000 |
+| Graphics card | 5.4 to 6.2 ms | 5.2 to 5.9 ms | 2.0 to 2.3 ms |
+| Processor | 5.9 to 7.2 ms | 5.9 to 7.3 ms | 0.4 to 0.5 ms |
+| Draw calls | 178 to 293 | 196 to 223 | 40 to 45 |
+| Triangles | 278,000 to 462,000 | 331,000 to 351,000 | 19,000 to 25,000 |
 
-The browser downloads about 270 kB before you can play, and 35 kB more for the rooms:
+The browser downloads about 360 kB before you can play, and 35 kB more for the rooms:
 
 | Part | Compressed |
 | --- | --- |
 | three.js | 158 kB |
-| Game | 79 kB |
-| Painting code, shared with the model page | 18 kB |
+| Game | 175 kB |
+| Painting code, shared with the model page | 10 kB |
 | Pixel font | 12.5 kB |
 | Styles | 3.4 kB |
 
@@ -99,8 +100,9 @@ The browser downloads about 270 kB before you can play, and 35 kB more for the r
 src/
   config.ts              every number you may want to change: colours, city, cameras, shops
   main.ts                start: font, buttons, title screen
-  core/                  input, collisions, frame limiter, saved settings, random numbers
+  core/                  input, collisions, an even frame rate, saved settings, random numbers
   sim/                   traffic lights, cars, people (no three.js in here)
+  courier/               the courier: clothes, movements, the face on the box
   game/
     Game.ts              the loop, walking in and out of shops, quality
     Level.ts             what a level has to provide
@@ -111,19 +113,27 @@ src/
     cityLayout.ts        where everything stands (no three.js)
     facade.ts            the window grid that the wall shader and the models share
     facadeLayout.ts      where balconies, pipes and roof tanks go (no three.js)
-    CityLevel.ts         turns the layout into a scene, night colours, the three lights
+    CityLevel.ts         calls the builders of the street one after another
+    stage.ts             what each builder gets to work with
+    NightSky.ts          night colours
+    LightPool.ts         the three lights
+    Stagehand.ts         takes away houses that block the view
     FacadeDetail.ts      models on the walls and roofs
     venueFronts.ts       the six painted shopfronts
-    venueTrim.ts         their awnings, signs and door frames
+    venueTrim.ts         their awnings and door frames
+    venueSigns.ts        their big signs
+    shops/               the small shops in the other houses
+    yards/               the yards beside the six places, with their wall paintings
     plaza.ts             the koi pond
-    streetModels.ts      lamps, benches, bus stops, vending machines
+    streetModels.ts      lamps, benches, bus stops
+    vendingMachines.ts   vending machines
     StreetProps.ts       puts them on the pavement, with shadows and light
     StreetLife.ts        runs src/sim/ and draws the result
     carModels.ts         cars and their paint
     CarRenderer.ts       draws them, with brake lights and headlights
     SignalRenderer.ts    draws the traffic lights
     Rain.ts              drops, splashes, footsteps in puddles
-    Traffic.ts           flying cars
+    skyTraffic.ts        flying cars
     cityLimit.ts         the fence at the edge
   interiors/
     RoomKit.ts           the workshop for building rooms
@@ -132,14 +142,18 @@ src/
     roomMaterials.ts     walls, mirror floors, screens that run tiny programs
     rooms/               noodle, arcade, hacker, shop, apartment, club
   render/
-    Renderer.ts          the frame in six steps
+    Renderer.ts          the frame, step by step
     picture.ts           the pixel pictures described above
     brushes.ts, stamps.ts  signs, tiles, shelves, people, posters
     atlas.ts             packs pictures onto one sheet
     Modeller.ts          shapes that wear pictures
-    materials.ts         walls, painted models, sky, steam, the see-through hole
-    wetGround.ts         mirror, road, light on the ground
-    CourierModel.ts      the courier
+    towerMaterial.ts     the house walls
+    paintedMaterial.ts   everything that wears a picture
+    cityLight.ts         the light they share
+    cutaway.ts           the see-through hole
+    StreetMirror.ts      draws the street from below
+    wetGround.ts         the road and the light on it
+    InstanceCuller.ts    leaves out what the camera can't see
     sprites.ts           the other people and their umbrellas
     SpriteBatch.ts       draws a crowd in one call
   audio/AudioEngine.ts   music, rain, footsteps
@@ -154,8 +168,8 @@ prompt.md                the master prompt
 
 ## Change it
 
-- To add a shop, add an entry to `LANDMARKS` in `config.ts`. The build then fails until the shop has a front (`venueFronts.ts`), an awning (`venueTrim.ts`) and a room (`interiors/rooms/`), so you can't forget one.
+- To add a shop, add an entry to `LANDMARKS` in `config.ts`. The build then fails until the shop has everything the others have, such as a front (`venueFronts.ts`), a sign (`venueSigns.ts`), an awning (`venueTrim.ts`), a wall painting (`yards/murals.ts`) and a room (`interiors/rooms/`), so you can't forget one.
 - To put something new on the street, follow [the model guide](3d-models.md). It goes through every step with a phone booth.
 - To reshape the city, change `CITY` in `config.ts`. The tests check that you can still reach every door, that the roads stay free and that no towers overlap.
-- To change the look, try `RENDER` in `config.ts` (rows, colours), `bloom` in each level (glow), `CAMERA` (lens and distance) and `SKY_KEYS` in `CityLevel.ts` (night colours).
+- To change the look, try `RENDER` in `config.ts` (rows, colours), `bloom` in each level (glow), `CAMERA` (lens and distance) and `KEYS` in `NightSky.ts` (night colours).
 - To add a person, add a `Look` to `LOOKS` in `sprites.ts`.

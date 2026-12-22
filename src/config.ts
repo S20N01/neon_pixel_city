@@ -23,11 +23,15 @@ export const CITY = {
   /** Decorative (non-collidable) block rings drawn beyond the city limit. */
   backdropRings: 2,
   blockSize: 36,
-  roadWidth: 12,
+  /** Two lanes. Narrow, so that both rows of shops are always in the picture. */
+  roadWidth: 9,
   sidewalk: 3,
   /** Grid coordinates of the open central plaza. */
   plaza: [2, 2] as const,
 } as const;
+
+/** Beats per minute at Afterglow. The music, its lights and everybody who dances to it keep the same time. */
+export const CLUB_BPM = 124;
 
 export const PLAYER = {
   radius: 0.4,
@@ -41,24 +45,27 @@ export const PLAYER = {
 
 export interface CameraView {
   readonly fov: number;
-  /** Minimum near clip plane. */
+  /** Nearest thing the lens can see, in metres. */
   readonly near: number;
   /**
-   * Diorama cross-section: the near plane follows the boom so everything more
-   * than this many metres in front of the player (toward the lens) is clipped.
+   * Dollhouse cross-section: the near plane follows the boom, so everything
+   * more than this many metres in front of the courier (toward the lens) is
+   * cut off. Leave it out to see everything.
    */
-  readonly clipAhead: number;
+  readonly clipAhead?: number;
   readonly distance: number;
   readonly minDistance: number;
   readonly maxDistance: number;
   readonly pitch: number;
   readonly minPitch: number;
   readonly maxPitch: number;
+  /** Height of the point the lens looks at, plus how much it rises per metre of distance. */
   readonly lookHeight: number;
-  /** Pull the camera in front of walls instead of seeing through them (diorama views don't). */
-  readonly collide: boolean;
-  /** Radius in metres of the see-through window around the line from the camera to the courier. */
-  readonly cutaway: number;
+  readonly lookRise: number;
+  /** Radius of the see-through window around the courier, at the lens and at the courier, in metres. */
+  readonly window: readonly [number, number];
+  /** Things in the street fade out between these two distances from the lens. */
+  readonly nearFade: readonly [number, number];
   /** Depth of field: sharp zone around the focus plane, in metres. */
   readonly focusRange: number;
   /** Tilt-shift band strength toward the top/bottom of the frame. */
@@ -66,13 +73,23 @@ export interface CameraView {
 }
 
 export const CAMERA = {
-  /** Telephoto diorama: long lens, high angle, buildings dissolve when in the way. */
-  street: { fov: 30, near: 4, clipAhead: 9, distance: 14, minDistance: 9, maxDistance: 28, pitch: 0.6, minPitch: 0.3, maxPitch: 1.1, lookHeight: 1.1, collide: false, cutaway: 2.6, focusRange: 4.5, tilt: 0.38 },
+  /**
+   * Low over the pavement, so that the picture is mostly city: signs, lit
+   * windows and the street running off into the haze. Houses in the way leave
+   * the set (see Stagehand).
+   */
+  street: {
+    fov: 38, near: 0.6, distance: 12.5, minDistance: 7, maxDistance: 24, pitch: 0.09, minPitch: 0.02, maxPitch: 1.15,
+    lookHeight: 0.95, lookRise: 0.14, window: [0.05, 1.7], nearFade: [4, 5.4], focusRange: 30, tilt: 0,
+  },
   /**
    * Dollhouse: the room shell faces inward, so from outside the camera sees
    * straight through the near wall and ceiling into the set.
    */
-  interior: { fov: 34, near: 0.5, clipAhead: 4.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.56, minPitch: 0.35, maxPitch: 1.1, lookHeight: 1.2, collide: false, cutaway: 1.3, focusRange: 4, tilt: 0.2 },
+  interior: {
+    fov: 34, near: 0.5, clipAhead: 4.5, distance: 12, minDistance: 8, maxDistance: 16, pitch: 0.56, minPitch: 0.35, maxPitch: 1.1,
+    lookHeight: 1.2, lookRise: 0, window: [1.75, 1.3], nearFade: [-2, -1], focusRange: 4, tilt: 0.2,
+  },
 } as const satisfies Record<string, CameraView>;
 
 /** Title screen: the camera circles the koi pond inside the ring of street lamps. Metres, degrees for the lens, radians, seconds. */
@@ -141,4 +158,6 @@ export const LANDMARKS = [
   { id: 'club', name: 'AFTERGLOW', subtitle: 'TONIGHT IS YOURS', color: 'cyan', block: [3, 2], face: 'w', height: 16 },
 ] as const satisfies readonly LandmarkDef[];
 
-export type LandmarkId = (typeof LANDMARKS)[number]['id'];
+/** One of the six places with a door. */
+export type Landmark = (typeof LANDMARKS)[number];
+export type LandmarkId = Landmark['id'];

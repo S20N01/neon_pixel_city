@@ -4,10 +4,10 @@ import { NEON } from '../../config';
 import { Rng } from '../../core/rng';
 import { bevel, corners, neon, paint, scuff } from '../../render/brushes';
 import { darker, lighter, mixHex, Picture, TICKER } from '../../render/picture';
-import { pictureTexture } from '../../render/materials';
+import { pictureTexture } from '../../render/pictureTexture';
 import { LOOKS, type Look } from '../../render/sprites';
 import { INK, MOTH } from '../../render/stamps';
-import { MIRROR_LAYER } from '../../render/wetGround';
+import { MIRROR_LAYER } from '../../render/StreetMirror';
 import type { Room } from '../room';
 import { BACK, LEFT, RIGHT, type RoomKit } from '../RoomKit';
 import { BEAT, createBeamMaterial } from '../roomMaterials';
@@ -217,7 +217,7 @@ function bar(k: RoomKit, rng: Rng): void {
       k.tube(0.2, 0.2, 0.04, x, 0, 0.95, 0x3a3d55, 0x55597a, 10);
       k.tube(0.035, 0.035, 0.64, x, 0.04, 0.95, 0x8f93a8, null, 6);
       k.tube(0.2, 0.24, 0.1, x, 0.66, 0.95, 0xb8428c, 0xf04fa8, 12);
-      k.block(x - 0.2, x + 0.2, 0.75, 1.15, 0.7);
+      k.block(x - 0.2, x + 0.2, 0.75, 1.15);
       const c = [NEON.cyan, NEON.yellow, NEON.magenta, NEON.green, NEON.orange][i]!;
       k.tube(0.02, 0.09, 0.16, x + 0.1, 1.12, 0.22, [c, 0.6], [lighter(c, 0.4), 0.8], 8);
       const look = [6, 0, 4, 0, 2][i]!;
@@ -255,7 +255,7 @@ function lounge(k: RoomKit, rng: Rng): void {
       k.tube(0.16, 0.16, 0.04, x, 0, 1.15, 0x3a3d55, null, 10);
       k.tube(0.05, 0.05, 0.4, x, 0.04, 1.15, 0x8f93a8, null, 6);
       k.tube(0.42, 0.42, 0.05, x, 0.44, 1.15, [NEON.purple, 1.1], 0x2c2a4a, 14);
-      k.block(x - 0.35, x + 0.35, 0.8, 1.5, 0.5);
+      k.block(x - 0.35, x + 0.35, 0.8, 1.5);
       for (const [dx, dz, c] of [[-0.15, 0.1, NEON.yellow], [0.14, -0.06, NEON.cyan], [0.02, 0.2, NEON.magenta]] as const) {
         if (rng.chance(0.8)) k.tube(0.02, 0.07, 0.14, x + dx, 0.49, 1.15 + dz, [c, 0.6], [lighter(c, 0.4), 0.8], 8);
       }

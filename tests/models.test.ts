@@ -4,9 +4,16 @@ import { CITY, LANDMARKS, NEON } from '../src/config';
 import { Modeller, type Model } from '../src/render/Modeller';
 import { Picture } from '../src/render/picture';
 import { buildCarModel, type CarKind } from '../src/world/carModels';
-import { benchModel, binModel, hydrantModel, lampModel, paperLantern, shelterGlass, shelterModel, vendingModel } from '../src/world/streetModels';
+import type { VendingKind } from '../src/world/cityLayout';
+import { CLUTTER_MODELS } from '../src/world/clutterModels';
+import { gateModel } from '../src/world/gates';
+import { hoverCarModel, type HoverKind } from '../src/world/hoverCars';
+import { benchModel, binModel, hydrantModel, lampModel, paperLantern, shelterGlass, shelterModel } from '../src/world/streetModels';
+import { MACHINES, vendingModel } from '../src/world/vendingMachines';
 import { FRONT, FRONT_ROWS, paintFront } from '../src/world/venueFronts';
 import { venueTrim } from '../src/world/venueTrim';
+import { YARD_IDS } from '../src/world/yards/layout';
+import { wallModel, yardModel } from '../src/world/yards/yards';
 
 type Corner = { p: THREE.Vector3; n: THREE.Vector3; u: number; v: number };
 
@@ -31,6 +38,8 @@ describe('Modeller', () => {
     box: m => m.box(2, 1, 3, 0, 1, 0, 0xffffff),
     prism: m => m.prism(2, [[1, 0], [1, 1], [-1, 2], [-1, 0]], [0xffffff, 0xffffff, 0xffffff, 0xffffff], 0xffffff),
     lathe: m => m.lathe([[1, 0], [1.4, 1], [0.5, 2]], 0, 0, 0xffffff),
+    'level sweep': m => m.sweep([[0, 0, 0], [0.4, 0.1, 1], [0.4, 0, 2]], () => [[-0.5, 0], [0.5, 0], [0.5, 0.6], [-0.5, 0.6]], 0xffffff),
+    'sweep straight up': m => m.sweep([[0, 0, 0], [0, 1, 0], [0, 2, 0]], t => [[-1 - t, -1 - t], [1 + t, -1 - t], [1 + t, 1 + t], [-1 - t, 1 + t]], 0xffffff),
   };
   for (const [name, draw] of Object.entries(solids)) {
     it(`turns every face of a ${name} outward`, () => {
@@ -44,6 +53,15 @@ describe('Modeller', () => {
       }
     });
   }
+
+  it('shades a hose round, and lets it loop', () => {
+    const loop = Array.from({ length: 25 }, (_, k) => [Math.cos((k / 12) * Math.PI) * 2, 3 + Math.sin((k / 12) * Math.PI) * 2, k * 0.1] as const);
+    const list = triangles(build(m => m.hose(loop, 0.2, 0xffffff)));
+    // Without the two ends: every face looks the same way as its corners.
+    const mantle = list.filter(t => !t.every(c => c.n.equals(t[0].n)));
+    expect(mantle).toHaveLength(24 * 6 * 2);
+    for (const t of mantle) for (const { n } of t) expect(winding(t).normalize().dot(n)).toBeGreaterThan(0.6);
+  });
 
   it('leaves out the underside of a box near the ground', () => {
     const down = (y: number): number => triangles(build(m => m.box(1, 1, 1, 0, y, 0, 0xffffff))).filter(t => winding(t).normalize().y < -0.9).length;
@@ -81,19 +99,26 @@ const MODELS: Record<string, () => Model> = {
   bench: benchModel,
   shelter: shelterModel,
   'shelter glass': shelterGlass,
-  'vending machines': vendingModel,
   'paper lantern': paperLantern,
+  ...CLUTTER_MODELS,
+  ...Object.fromEntries((Object.keys(MACHINES) as VendingKind[]).map(k => [`${k} vending machines`, () => vendingModel(k)])),
   ...Object.fromEntries((['sedan', 'taxi', 'van', 'truck'] as CarKind[]).map(k => [k, () => buildCarModel(k)])),
-  ...Object.fromEntries(LANDMARKS.map(l => [`${l.id} trim`, () => venueTrim(l.id, NEON[l.color], { w: 18, h: 4.5, y: 6.6 })])),
+  ...Object.fromEntries((['cab', 'car', 'van'] as HoverKind[]).map(k => [`flying ${k}`, () => hoverCarModel(k)])),
+};
+/** There is only one of each of these, so they may take more. */
+const ONE_OFF: Record<string, () => Model> = {
+  ...Object.fromEntries(LANDMARKS.map(l => [`${l.id} trim`, () => venueTrim(l.id, NEON[l.color])])),
+  ...Object.fromEntries((['neon', 'cat', 'rain', 'star'] as const).map(id => [`${id} gate`, () => gateModel(id)])),
+  ...Object.fromEntries(YARD_IDS.flatMap(id => [[`${id} yard`, () => yardModel({ id, entrance: 1 })], [`${id} mural`, () => wallModel({ id, entrance: -1 })]])),
 };
 
 describe('painted models', () => {
-  for (const [name, make] of Object.entries(MODELS)) {
-    it(`${name}: sound geometry, light enough to repeat`, () => {
+  for (const [name, make] of Object.entries({ ...MODELS, ...ONE_OFF })) {
+    it(`${name}: sound geometry, light enough to ${name in MODELS ? 'repeat' : 'draw'}`, () => {
       const model = make();
       const list = triangles(model);
       expect(list.length).toBeGreaterThan(0);
-      expect(list.length).toBeLessThan(700);
+      expect(list.length).toBeLessThan(name in MODELS ? 700 : 3000);
       for (const { p, n, u, v } of list.flat()) {
         expect(Number.isFinite(p.x + p.y + p.z)).toBe(true);
         expect(n.length()).toBeCloseTo(1, 3);
@@ -119,7 +144,7 @@ describe('venues', () => {
     });
 
     it(`${id}: the awning hangs over people's heads, not over the road`, () => {
-      const list = triangles(venueTrim(id, NEON[color], { w: 18, h: 4.5, y: 6.6 })).flat();
+      const list = triangles(venueTrim(id, NEON[color])).flat();
       const reach = Math.max(...list.map(c => -c.p.z));
       expect(reach).toBeLessThan(CITY.sidewalk);
       // Everything further out than the door frame, except the frame itself.

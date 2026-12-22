@@ -8,11 +8,16 @@ import * as THREE from 'three';
 import { NEON } from '../config';
 import { Rng } from '../core/rng';
 import { bevel, paint } from '../render/brushes';
-import { BAYER, createPaintedMaterial, CUTAWAY, CUTAWAY_GLSL, HASH, LOOK, pictureTexture, type TowerUniforms } from '../render/materials';
+import { cutaway, CUTAWAY, CUTAWAY_UNIFORMS } from '../render/cutaway';
+import { BAYER, HASH, LOOK } from '../render/glsl';
+import { createPaintedMaterial } from '../render/paintedMaterial';
+import { pictureTexture } from '../render/pictureTexture';
 import { Modeller, type Model, type Vec } from '../render/Modeller';
 import { darker, lighter, Picture } from '../render/picture';
-import { createShadowMaterial, MIRROR_LAYER } from '../render/wetGround';
-import { SIDEWALK_HEIGHT, WATER_LEVEL, type CityLayout } from './cityLayout';
+import { MIRROR_LAYER } from '../render/StreetMirror';
+import { createShadowMaterial } from '../render/wetGround';
+import { SIDEWALK_HEIGHT, WATER_LEVEL } from './cityLayout';
+import type { Stage } from './stage';
 
 const SIDES = 16;
 
@@ -187,9 +192,7 @@ function koiMaterial(skin: Picture, time: { value: number }): THREE.ShaderMateri
       uniform sampler2D uMap;
       uniform float uTime;
       uniform float uBands;
-      uniform vec3 uCutA;
-      uniform vec3 uCutB;
-      uniform float uCutR;
+      ${CUTAWAY_UNIFORMS}
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vFirst;
@@ -200,7 +203,7 @@ function koiMaterial(skin: Picture, time: { value: number }): THREE.ShaderMateri
       ${HASH}
       ${BAYER}
       void main() {
-        ${CUTAWAY_GLSL}
+        ${cutaway('prop')}
         // At the top it comes apart into pixels.
         float gone = smoothstep(0.78, 1.0, vClimb);
         if (gone > 0.0 && h21(floor(gl_FragCoord.xy * 0.5) + floor(uTime * 8.0)) < gone) discard;
@@ -299,9 +302,7 @@ function beamMaterial(time: { value: number }, height: number): THREE.ShaderMate
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uBands;
-      uniform vec3 uCutA;
-      uniform vec3 uCutB;
-      uniform float uCutR;
+      ${CUTAWAY_UNIFORMS}
       varying vec3 vWorld;
       varying vec2 vAt;
       varying float vFacing;
@@ -309,7 +310,7 @@ function beamMaterial(time: { value: number }, height: number): THREE.ShaderMate
       ${HASH}
       ${BAYER}
       void main() {
-        ${CUTAWAY_GLSL}
+        ${cutaway('prop')}
         vec2 cell = floor(vec2(vAt.x * 128.0, vAt.y * ${(height * 8).toFixed(1)}));
         float a = pow(vFacing, 2.0) * (1.0 - vAt.y) * 0.16;
         a = mix(a, floor(a * 24.0 + bayer4(floor(gl_FragCoord.xy))) / 24.0, uBands);
@@ -328,24 +329,24 @@ export interface Plaza {
   wish(): void;
 }
 
-export function buildPlaza({ plaza }: CityLayout, scene: THREE.Scene, tower: TowerUniforms): Plaza {
-  const { x, z, radius } = plaza;
+export function buildPlaza({ layout, scene, uniforms, shine }: Stage): Plaza {
+  const { x, z, radius } = layout.plaza;
   const group = new THREE.Group();
   group.position.set(x, 0, z);
 
   const basin = basinModel(WATER_LEVEL - SIDEWALK_HEIGHT);
-  const stone = new THREE.Mesh(basin.geometry, createPaintedMaterial(tower, basin.skin, { tint: new THREE.Color(NEON.cyan) }));
+  const stone = new THREE.Mesh(basin.geometry, createPaintedMaterial(uniforms, basin.skin, { tint: new THREE.Color(NEON.cyan), cut: 'prop' }));
   stone.position.y = SIDEWALK_HEIGHT;
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), createShadowMaterial());
   shade.position.y = SIDEWALK_HEIGHT + 0.03;
   shade.renderOrder = 1;
 
   const wished = { value: -100 };
-  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, SIDES * 2).rotateX(-Math.PI / 2), waterMaterial(tower.uTime, tower.uWet, wished));
+  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, SIDES * 2).rotateX(-Math.PI / 2), waterMaterial(uniforms.uTime, uniforms.uWet, wished));
   water.position.y = WATER_LEVEL;
 
   const tall = 13;
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.3, tall, 20, 1, true).translate(0, tall / 2, 0), beamMaterial(tower.uTime, tall));
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.3, tall, 20, 1, true).translate(0, tall / 2, 0), beamMaterial(uniforms.uTime, tall));
   beam.position.y = WATER_LEVEL;
   beam.renderOrder = 3;
 
@@ -358,7 +359,7 @@ export function buildPlaza({ plaza }: CityLayout, scene: THREE.Scene, tower: Tow
   koi.setAttribute('aFirst', new THREE.InstancedBufferAttribute(color(0), 3));
   koi.setAttribute('aSecond', new THREE.InstancedBufferAttribute(color(1), 3));
   koi.instanceCount = n;
-  const shoal = new THREE.Mesh(koi, koiMaterial(fish.skin, tower.uTime));
+  const shoal = new THREE.Mesh(koi, koiMaterial(fish.skin, uniforms.uTime));
   shoal.position.y = WATER_LEVEL;
   // They move in the vertex shader, where nothing else can see it.
   shoal.frustumCulled = false;
@@ -366,5 +367,6 @@ export function buildPlaza({ plaza }: CityLayout, scene: THREE.Scene, tower: Tow
 
   group.add(stone, shade, water, beam, shoal);
   scene.add(group);
-  return { wish: () => (wished.value = tower.uTime.value) };
+  shine({ pos: new THREE.Vector3(x, 4, z), color: NEON.cyan, intensity: 26, distance: 24 });
+  return { wish: () => (wished.value = uniforms.uTime.value) };
 }

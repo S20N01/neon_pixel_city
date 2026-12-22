@@ -24,7 +24,7 @@ export interface Settings {
   reflections: boolean;
   /** Diorama depth of field and tilt-shift. */
   lens: boolean;
-  /** Film grain, colour fringing and vignette. */
+  /** Film grain and dark corners. */
   film: boolean;
   rain: boolean;
   /** 0..1 volumes per bus. */
@@ -34,6 +34,8 @@ export interface Settings {
   /** Camera drag / key turn speed multiplier. */
   lookSpeed: number;
   invertY: boolean;
+  /** The camera slowly turns to where the courier is walking. */
+  autoTurn: boolean;
   minimap: boolean;
   compass: boolean;
   fps: boolean;
@@ -54,6 +56,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   ambience: 1,
   lookSpeed: 1,
   invertY: false,
+  autoTurn: true,
   minimap: true,
   compass: true,
   fps: true,
@@ -116,6 +119,7 @@ const VALID: { [K in keyof Settings]: Validator<Settings[K]> } = {
   ambience: inRange('ambience'),
   lookSpeed: inRange('lookSpeed'),
   invertY: isBool,
+  autoTurn: isBool,
   minimap: isBool,
   compass: isBool,
   fps: isBool,

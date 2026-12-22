@@ -1,22 +1,31 @@
 /**
  * Unified input: keyboard, mouse-drag / wheel camera, and touch (virtual stick
- * on the left half, camera drag on the right half). Systems read a polled
- * snapshot each frame; discrete actions are edge-triggered and consumed.
+ * on the left half, camera drag on the right half, a pinch to zoom). The game
+ * reads a snapshot every frame. What the courier does waits until the game
+ * asks for it; what the player does to the game itself (menus, switches) runs
+ * right away.
  */
-export type Action = 'interact' | 'jump' | 'rain' | 'sound' | 'pixel' | 'help' | 'look' | 'menu';
 
-const ACTION_KEYS: Record<string, Action> = {
-  KeyE: 'interact',
-  Enter: 'interact',
-  Space: 'jump',
-  KeyR: 'rain',
-  KeyM: 'sound',
-  KeyP: 'pixel',
-  KeyH: 'help',
-  KeyV: 'look',
-  Escape: 'menu',
-  KeyO: 'menu',
-};
+/** Things the courier does. */
+export type Action = 'interact' | 'jump';
+/** Things the HUD buttons do too. */
+export type Command = 'rain' | 'sound' | 'pixel' | 'help' | 'look' | 'menu';
+
+const ACTION_KEYS: Readonly<Record<string, Action>> = { KeyE: 'interact', Enter: 'interact', Space: 'jump' };
+const COMMAND_KEYS: Readonly<Record<string, Command>> = { KeyR: 'rain', KeyM: 'sound', KeyP: 'pixel', KeyH: 'help', KeyV: 'look', Escape: 'menu', KeyO: 'menu' };
+
+/** Radians per second that Q and C turn the camera. */
+const KEY_TURN = 2.1;
+/** How far two fingers move apart for one step of zoom, and the reach of the stick, in CSS pixels. */
+const PINCH = 24;
+const STICK = 48;
+
+/** A finger (or the mouse) on the picture. */
+interface Touch {
+  readonly id: number;
+  x: number;
+  y: number;
+}
 
 export class Input {
   /** Movement intent in camera space: x = right, y = forward, each -1..1. */
@@ -33,15 +42,22 @@ export class Input {
 
   private readonly keys = new Set<string>();
   private readonly pending = new Set<Action>();
-  private stick: { id: number; ox: number; oy: number; x: number; y: number } | null = null;
-  private look: { id: number; x: number; y: number } | null = null;
+  private commands: Partial<Record<Command, () => void>> = {};
+  private stick: (Touch & { readonly ox: number; readonly oy: number }) | null = null;
+  private look: Touch | null = null;
+  /** A second finger next to `look`: together they zoom. */
+  private pinch: Touch | null = null;
 
   constructor(private readonly surface: HTMLElement, private readonly stickEl: HTMLElement | null) {
     window.addEventListener('keydown', e => {
       if (!this.enabled) return;
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      if (!e.repeat && ACTION_KEYS[e.code]) this.pending.add(ACTION_KEYS[e.code]!);
       this.keys.add(e.code);
+      if (e.repeat) return;
+      const action = ACTION_KEYS[e.code];
+      if (action) this.pending.add(action);
+      const command = COMMAND_KEYS[e.code];
+      if (command) this.commands[command]?.();
     });
     window.addEventListener('keyup', e => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -56,6 +72,11 @@ export class Input {
     surface.addEventListener('contextmenu', e => e.preventDefault());
   }
 
+  /** What the command keys do. */
+  setCommands(commands: Readonly<Record<Command, () => void>>): void {
+    this.commands = commands;
+  }
+
   trigger(action: Action): void {
     this.pending.add(action);
   }
@@ -65,16 +86,14 @@ export class Input {
   }
 
   /** Call once per frame before reading `move`. */
-  poll(): void {
+  poll(dt: number): void {
     const k = (c: string): number => (this.keys.has(c) ? 1 : 0);
     let x = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
     let y = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown');
-    if (this.keys.has('KeyQ')) this.lookX -= 0.035 * this.lookSpeed;
-    if (this.keys.has('KeyC')) this.lookX += 0.035 * this.lookSpeed;
+    this.lookX += (k('KeyC') - k('KeyQ')) * KEY_TURN * this.lookSpeed * dt;
     if (this.stick) {
-      const r = 48;
-      x = Math.max(-1, Math.min(1, (this.stick.x - this.stick.ox) / r));
-      y = Math.max(-1, Math.min(1, -(this.stick.y - this.stick.oy) / r));
+      x = Math.max(-1, Math.min(1, (this.stick.x - this.stick.ox) / STICK));
+      y = Math.max(-1, Math.min(1, -(this.stick.y - this.stick.oy) / STICK));
     }
     const len = Math.hypot(x, y);
     if (len > 1) {
@@ -94,7 +113,7 @@ export class Input {
   release(): void {
     this.keys.clear();
     this.pending.clear();
-    this.look = null;
+    this.look = this.pinch = null;
     this.stick = null;
     this.showStick();
     this.move.x = this.move.y = 0;
@@ -110,6 +129,8 @@ export class Input {
       this.showStick();
     } else if (!this.look) {
       this.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    } else if (e.pointerType === 'touch' && !this.pinch) {
+      this.pinch = { id: e.pointerId, x: e.clientX, y: e.clientY };
     }
   }
 
@@ -118,6 +139,13 @@ export class Input {
       this.stick.x = e.clientX;
       this.stick.y = e.clientY;
       this.showStick();
+    } else if (this.look && this.pinch) {
+      const finger = [this.look, this.pinch].find(f => f.id === e.pointerId);
+      if (!finger) return;
+      const apart = this.apart();
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+      this.zoom -= (this.apart() - apart) / PINCH;
     } else if (this.look?.id === e.pointerId) {
       const s = (e.pointerType === 'touch' ? 0.009 : 0.005) * this.lookSpeed;
       this.lookX -= (e.clientX - this.look.x) * s;
@@ -132,7 +160,15 @@ export class Input {
       this.stick = null;
       this.showStick();
     }
-    if (this.look?.id === e.pointerId) this.look = null;
+    // Whichever finger stays goes on turning the camera from where it is.
+    if (this.look?.id === e.pointerId) {
+      this.look = this.pinch;
+      this.pinch = null;
+    } else if (this.pinch?.id === e.pointerId) this.pinch = null;
+  }
+
+  private apart(): number {
+    return this.look && this.pinch ? Math.hypot(this.look.x - this.pinch.x, this.look.y - this.pinch.y) : 0;
   }
 
   private showStick(): void {
@@ -140,8 +176,8 @@ export class Input {
     const s = this.stick;
     this.stickEl.classList.toggle('active', s !== null);
     if (!s) return;
-    const dx = Math.max(-48, Math.min(48, s.x - s.ox));
-    const dy = Math.max(-48, Math.min(48, s.y - s.oy));
+    const dx = Math.max(-STICK, Math.min(STICK, s.x - s.ox));
+    const dy = Math.max(-STICK, Math.min(STICK, s.y - s.oy));
     this.stickEl.style.left = `${s.ox}px`;
     this.stickEl.style.top = `${s.oy}px`;
     this.stickEl.style.setProperty('--dx', `${dx}px`);

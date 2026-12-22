@@ -46,7 +46,7 @@ export interface Obstacle {
 
 /** IDM parameters. */
 const IDM = { a: 2.0, b: 3.0, s0: 2.2, T: 1.3, bMax: 6.5 };
-export const LANE_OFFSET = 3;
+export const LANE_OFFSET = CITY.roadWidth / 4;
 /** Front bumper stops this far before the intersection centre (clear of the crosswalk). */
 export const STOP_OFFSET = CITY.roadWidth / 2 + 4;
 

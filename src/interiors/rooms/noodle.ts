@@ -294,7 +294,7 @@ function stool(k: RoomKit, x: number, z: number): void {
   k.tube(0.04, 0.04, 0.6, x, 0.04, z, 0x8f93a8, null, 6);
   k.tube(0.13, 0.13, 0.03, x, 0.24, z, 0x8f93a8, null, 10);
   k.tube(0.23, 0.25, 0.1, x, 0.62, z, 0xc2362e, 0xe8584a, 12);
-  k.block(x - 0.2, x + 0.2, z - 0.2, z + 0.2, 0.7);
+  k.block(x - 0.2, x + 0.2, z - 0.2, z + 0.2);
   const [fx, fy] = k.on(x, z);
   k.floor.disc(fx, fy, 5, 0x3a2218);
 }

@@ -1,14 +1,15 @@
 /**
  * What sticks out of each venue's painted front: the neon door frame, the
- * board its sign hangs on, and an awning that suits the place. One painted
+ * big sign (see venueSigns.ts), and an awning that suits the place. One painted
  * model per venue, facing −z, with its origin at the foot of the wall.
  */
 import type { LandmarkId } from '../config';
 import { Rng } from '../core/rng';
-import { paint } from '../render/brushes';
+import { paint, TX } from '../render/brushes';
 import { Modeller, type Model } from '../render/Modeller';
 import { darker, lighter, mixHex, type Picture, textWidth } from '../render/picture';
 import { INK, MOTH, solid } from '../render/stamps';
+import { LETTER_EDGE, paintVenueSign } from './venueSigns';
 
 /** The awning: its width, how far it reaches over the pavement, and the heights of its front edge and of where it meets the wall. */
 export const AWNING = { width: 12, reach: 2.2, front: 3.44, wall: 3.74, drop: 0.25 } as const;
@@ -134,11 +135,11 @@ const COVERS: Record<LandmarkId, [Cover, Valance]> = {
   ],
 };
 
-/**
- * @param color the venue's neon colour
- * @param board width, height and centre height of the board behind the sign
- */
-export function venueTrim(id: LandmarkId, color: number, board: { w: number; h: number; y: number }): Model {
+/** Height of the sign's lower edge. */
+const SIGN_Y = 4.36;
+
+/** @param color the venue's neon colour */
+export function venueTrim(id: LandmarkId, color: number): Model {
   const m = new Modeller();
   const rng = new Rng(id.length * 7 + 3);
   const { width, reach, front, wall, drop } = AWNING;
@@ -166,17 +167,11 @@ export function venueTrim(id: LandmarkId, color: number, board: { w: number; h: 
       mixHex(INK, color, 0.3),
     );
 
-    const face = paint(board.w, board.h, (p, w, h) => {
-      p.rect(0, 0, w, h, 0x15183a);
-      for (let y = 7; y < h; y += 8) p.rect(0, y, w, 1, 0x0f1230);
-      for (let x = 47; x < w - 2; x += 48) p.rect(x, 0, 1, h, 0x090a1c), p.rect(x + 1, 0, 1, h, 0x242956);
-      p.box(0, 0, w, h, 0x2c3266);
-      // A tube all around, with its corners cut.
-      p.box(3, 3, w - 6, h - 6, color, 1.3);
-      p.box(4, 4, w - 8, h - 8, darker(color, 0.65), 0.2);
-      for (const x of [3, w - 7]) for (const y of [3, h - 7]) p.rect(x, y, 4, 4, 0x2c3266), p.rect(x + 1, y + 1, 2, 2, 0x6a74a6);
-    });
-    m.box(board.w, board.h, 0.25, 0, board.y - board.h / 2, 0.15, { front: face, back: null, all: 0x15183a, top: 0x2c3266 });
+    // The sign: a painted box, its title standing out from it.
+    const { board, letters } = paintVenueSign(id);
+    const [w, h] = [board.width / TX, board.height / TX];
+    m.box(w, h, 0.3, 0, SIGN_Y, 0.15, { front: board, back: null, all: 0x15183a, top: 0x2c3266 });
+    m.place(0, 0.3, 0, () => m.relief(letters, -w / 2, SIGN_Y, 0.16, LETTER_EDGE[id]));
   });
   return m.model();
 }

@@ -13,12 +13,12 @@ import type { CollisionWorld } from '../core/Collision';
 import type { Interactable } from '../game/Level';
 import { packPictures } from '../render/atlas';
 import { TX, tx } from '../render/brushes';
-import { createSteamMaterial } from '../render/materials';
+import { createSteamMaterial } from '../render/effectMaterials';
 import { Modeller, Part, type Paint, type Skin } from '../render/Modeller';
 import { Picture } from '../render/picture';
 import { SpriteBatch } from '../render/SpriteBatch';
 import { characterAtlas, FRAME_H, FRAME_W, FRAMES, SPRITE_PX_PER_M, type Look } from '../render/sprites';
-import { MIRROR_LAYER, type StreetMirror } from '../render/wetGround';
+import { MIRROR_LAYER, type StreetMirror } from '../render/StreetMirror';
 import { createFloorMaterial, createRoomMaterial, createRoomUniforms, createScreensMaterial, createSurroundMaterial, ROOM_LIGHTS, SCREEN, type ScreenKind } from './roomMaterials';
 
 /** Walls, in the order of `RoomKit.walls`. */
@@ -128,7 +128,7 @@ export class RoomKit extends Modeller {
   /** Boxes on the floor are solid unless told otherwise, and shade the floor around them. */
   override box(w: number, h: number, d: number, x: number, y: number, z: number, skin: Skin, solid = y === 0 && this.part === FURNITURE): void {
     super.box(w, h, d, x, y, z, skin);
-    if (solid) this.block(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y + h);
+    if (solid) this.block(x - w / 2, x + w / 2, z - d / 2, z + d / 2);
     if (y === 0 && h > 0.04) this.shade(x - w / 2, x + w / 2, z - d / 2, z + d / 2);
   }
 
@@ -137,16 +137,16 @@ export class RoomKit extends Modeller {
     const zs = outline.map(p => p[0]);
     const ys = outline.map(p => p[1]);
     if (Math.min(...ys) !== 0 || this.part !== FURNITURE) return;
-    this.block(x - w / 2, x + w / 2, Math.min(...zs), Math.max(...zs), Math.max(...ys));
+    this.block(x - w / 2, x + w / 2, Math.min(...zs), Math.max(...zs));
     this.shade(x - w / 2, x + w / 2, Math.min(...zs), Math.max(...zs));
   }
 
   /** Keeps the courier out of a footprint. */
-  block(x0: number, x1: number, z0: number, z1: number, top = 2): void {
+  block(x0: number, x1: number, z0: number, z1: number): void {
     const c = ([[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as const).map(([x, z]) => this.point([x, 0, z]));
     const xs = c.map(p => p.x);
     const zs = c.map(p => p.z);
-    this.world.add({ minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), maxY: top });
+    this.world.add({ minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
   }
 
   /** Floor texel under a local point. */
@@ -236,7 +236,7 @@ export class RoomKit extends Modeller {
     const p = this.point([x, 0, z]);
     const figure: Figure = { x: p.x, z: p.z, yaw: yaw + this.turn, frame, lift: lift + p.y, visible: true };
     this.figures.push({ figure, look });
-    if (solid) this.world.add({ minX: p.x - 0.25, maxX: p.x + 0.25, minZ: p.z - 0.25, maxZ: p.z + 0.25, maxY: 1.7 });
+    if (solid) this.world.add({ minX: p.x - 0.25, maxX: p.x + 0.25, minZ: p.z - 0.25, maxZ: p.z + 0.25 });
     return figure;
   }
 

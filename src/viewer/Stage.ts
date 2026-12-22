@@ -7,10 +7,10 @@
  */
 import * as THREE from 'three';
 import { NEON, NEON_KEYS } from '../config';
-import { FrameLimiter } from '../core/FrameLimiter';
+import { FramePacer } from '../core/FramePacer';
 import { Rng } from '../core/rng';
 import { paint } from '../render/brushes';
-import { pictureTexture } from '../render/materials';
+import { pictureTexture } from '../render/pictureTexture';
 import { darker, lighter, mixHex } from '../render/picture';
 import { Renderer } from '../render/Renderer';
 
@@ -122,12 +122,9 @@ export class Stage {
     this.table.add(this.slab, this.tube);
     this.scene.add(this.far, this.table, this.key, this.key.target, rim, fill, new THREE.HemisphereLight(0xa4afff, 0x4a2d66, 2.1));
     this.listen();
-    const limiter = new FrameLimiter(60);
-    let last = performance.now();
+    const pacer = new FramePacer(60);
     this.renderer.gl.setAnimationLoop(now => {
-      if (!limiter.shouldRender(now)) return;
-      this.update(Math.min((now - last) / 1000, 0.1));
-      last = now;
+      if (pacer.tick(now)) this.update(Math.min(pacer.delta, 0.1));
     });
   }
 

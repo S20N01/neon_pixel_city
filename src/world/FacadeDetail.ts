@@ -16,7 +16,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NEON } from '../config';
 import { instanced } from '../render/geometry';
-import { createDetailMaterial, type TowerUniforms } from '../render/materials';
+import type { CityUniforms } from '../render/cityLight';
+import { createDetailMaterial } from '../render/detailMaterial';
 import type { FacadeDetail, Placement } from './facadeLayout';
 
 /** How a part follows the instance's x scale (see createDetailMaterial). */
@@ -205,9 +206,9 @@ function neonStripGeometry(): THREE.BufferGeometry {
 
 /** Striped shop awning; y = 0 is where it meets the wall above the shop window. */
 function awningGeometry(): THREE.BufferGeometry {
-  const stripes = 6;
-  const drop = 0.48;
-  const reach = 1.1;
+  const stripes = 8;
+  const drop = 0.34;
+  const reach = 0.9;
   const len = Math.hypot(reach, drop);
   const tilt = Math.atan2(drop, reach);
   // Fabric-coloured stripes (tinted by the instance) between off-white ones.
@@ -237,7 +238,7 @@ function awningGeometry(): THREE.BufferGeometry {
   };
   const top = new THREE.PlaneGeometry(1, len, stripes, 1).rotateX(-Math.PI / 2).rotateX(tilt).translate(0, -drop / 2, reach / 2);
   const under = new THREE.PlaneGeometry(1, len).rotateX(Math.PI / 2).rotateX(tilt).translate(0, -drop / 2, reach / 2);
-  const valance = quad(1, 0.24, 0, -drop - 0.12, reach + 0.004, stripes);
+  const valance = quad(1, 0.2, 0, -drop - 0.1, reach + 0.004, stripes);
   return merged([...paintStripes(top), ...paintStripes(valance), part(under, 0x7a7a7a, { tint: 1 })]);
 }
 
@@ -359,9 +360,9 @@ function dishGeometry(): THREE.BufferGeometry {
 // ── Build ───────────────────────────────────────────────────────────────
 
 /** Adds every detail kind to `scene` as one InstancedMesh each. */
-export function buildFacadeDetail(detail: FacadeDetail, tower: TowerUniforms, scene: THREE.Scene): THREE.InstancedMesh[] {
-  const wall = createDetailMaterial(tower, true);
-  const roof = createDetailMaterial(tower, false);
+export function buildFacadeDetail(detail: FacadeDetail, city: CityUniforms, scene: THREE.Scene): THREE.InstancedMesh[] {
+  const wall = createDetailMaterial(city, true);
+  const roof = createDetailMaterial(city, false);
   const color = new THREE.Color();
   const kinds: [string, Placement[], () => THREE.BufferGeometry, THREE.Material][] = [
     ['ledges', detail.ledges, ledgeGeometry, wall],

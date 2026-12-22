@@ -8,7 +8,7 @@
  */
 import { CITY } from '../config';
 import { Rng } from '../core/rng';
-import { LOOP_SIDE, WALK_INSET, loopPoint, type CityBlock, type LandmarkPlacement } from '../world/cityLayout';
+import { LOOP_SIDE, WALK_INSET, WALK_SPREAD, loopPoint, type CityBlock, type LandmarkPlacement } from '../world/cityLayout';
 import type { Axis, SignalNetwork } from './signals';
 
 export type Mode = 'walk' | 'wait' | 'cross' | 'inside';
@@ -99,7 +99,7 @@ export class PedestrianSim {
           yaw: 0,
           stride: this.rng.next() * 10,
           presence: this.rng.next(),
-          lane: this.rng.range(-0.45, 0.45),
+          lane: this.rng.range(-WALK_SPREAD, WALK_SPREAD),
           variant: this.rng.int(0, this.variants - 1),
           timer: 0,
           cooldown: 0,

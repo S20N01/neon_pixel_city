@@ -5,10 +5,12 @@
  */
 import * as THREE from 'three';
 import { NEON } from '../config';
-import type { Box } from '../core/Collision';
-import { BAYER, CUTAWAY, CUTAWAY_GLSL, pictureTexture } from '../render/materials';
+import { cutaway, CUTAWAY, CUTAWAY_UNIFORMS } from '../render/cutaway';
+import { BAYER } from '../render/glsl';
+import { pictureTexture } from '../render/pictureTexture';
 import { lighter, mixHex, Picture } from '../render/picture';
 import { FACADE } from './facade';
+import type { Stage } from './stage';
 
 /** One repeat of the pattern, in texels. */
 const WIDTH = 160;
@@ -36,13 +38,12 @@ function paintFence(color: number): Picture {
   return p;
 }
 
-export function buildCityLimit(bounds: Box, scene: THREE.Scene): (time: number) => void {
+export function buildCityLimit({ layout: { bounds }, scene, uniforms: { uTime } }: Stage): void {
   const picture = paintFence(NEON.magenta);
   const map = pictureTexture(picture);
   map.wrapS = THREE.RepeatWrapping;
-  const uniforms = { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uMap: { value: map }, uTime: { value: 0 }, ...CUTAWAY };
   const material = new THREE.ShaderMaterial({
-    uniforms,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uMap: { value: map }, uTime, ...CUTAWAY },
     fog: true,
     transparent: true,
     depthWrite: false,
@@ -62,15 +63,13 @@ export function buildCityLimit(bounds: Box, scene: THREE.Scene): (time: number) 
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       uniform float uTime;
-      uniform vec3 uCutA;
-      uniform vec3 uCutB;
-      uniform float uCutR;
+      ${CUTAWAY_UNIFORMS}
       varying vec3 vWorld;
       varying vec2 vAt;
       #include <fog_pars_fragment>
       ${BAYER}
       void main() {
-        ${CUTAWAY_GLSL}
+        ${cutaway('prop')}
         vec3 c = texture2D(uMap, vec2(vAt.x + floor(uTime * 6.0) / ${WIDTH.toFixed(1)}, vAt.y)).rgb;
         // Added light fades into the fog rather than taking its colour.
         c *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
@@ -98,5 +97,4 @@ export function buildCityLimit(bounds: Box, scene: THREE.Scene): (time: number) 
     mesh.renderOrder = 3;
     scene.add(mesh);
   }
-  return time => (uniforms.uTime.value = time);
 }

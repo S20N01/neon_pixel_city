@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CITY } from '../src/config';
 import { generateCity } from '../src/world/cityLayout';
+import { hasRoom } from '../src/ui/Compass';
 import { rasterizeCity, tileAt, TILE } from '../src/ui/Minimap';
 
 const layout = generateCity();
@@ -7,9 +9,10 @@ const map = rasterizeCity(layout);
 
 describe('minimap tiles', () => {
   it('shows every intersection as road with crossings on all four sides', () => {
+    const over = CITY.roadWidth / 2 + 1.5;
     for (const { x, z } of layout.intersections) {
       expect(tileAt(map, x + 1, z + 1)).toBe(TILE.road);
-      for (const [dx, dz] of [[7.5, 2], [-7.5, 2], [2, 7.5], [2, -7.5]] as const) {
+      for (const [dx, dz] of [[over, 2], [-over, 2], [2, over], [2, -over]] as const) {
         expect(tileAt(map, x + dx, z + dz)).toBe(TILE.crossing);
       }
     }
@@ -43,5 +46,13 @@ describe('minimap tiles', () => {
     for (const [a, b] of [[edge + 1, 0], [-edge - 1, 0], [0, edge + 1], [0, -edge - 1]] as const) {
       expect(tileAt(map, a, b)).toBe(TILE.void);
     }
+  });
+});
+
+describe('compass', () => {
+  it('drops the distance of the further place where two would overlap', () => {
+    const [near, behind, aside] = [{ at: 10, away: 20 }, { at: 24, away: 90 }, { at: 80, away: 120 }];
+    const all = [near, behind, aside];
+    expect(all.map(p => hasRoom(p, all))).toEqual([true, false, true]);
   });
 });

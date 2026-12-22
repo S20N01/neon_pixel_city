@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createTowerMaterial } from '../src/render/materials';
+import { createCityUniforms } from '../src/render/cityLight';
 import { generateCity, type CityLayout, type Tower } from '../src/world/cityLayout';
 import { bayGrid, FACADE, FACADE_HASH_GLSL, facadeHash, pcg, seedBits, upperFloors } from '../src/world/facade';
 import { buildFacadeDetail } from '../src/world/FacadeDetail';
-import { generateFacadeDetail, isDetailed, isShop, towerFaces, type Placement, type TowerFace } from '../src/world/facadeLayout';
+import { generateFacadeDetail, isDetailed, type Placement } from '../src/world/facadeLayout';
+import { overlaps, towerFaces, type TowerFace } from '../src/world/faces';
+import { shopDef } from '../src/world/shops/catalogue';
 
 /** Independent reference of the PCG hash in BigInt arithmetic (what GLSL's uint maths does). */
 function pcgReference(v: number): number {
@@ -93,7 +95,7 @@ describe('generateFacadeDetail', () => {
 
   it('keeps ledges hollow, so none lies across the view when the camera is inside a building', () => {
     const scene = new THREE.Scene();
-    buildFacadeDetail(detail, createTowerMaterial().uniforms, scene);
+    buildFacadeDetail(detail, createCityUniforms(), scene);
     const { geometry } = scene.getObjectByName('facade-ledges') as THREE.Mesh;
     const pos = geometry.getAttribute('position');
     const index = geometry.index!;
@@ -129,18 +131,11 @@ describe('generateFacadeDetail', () => {
     }
   });
 
-  it('puts awnings over lit shops only, never under a fire escape', () => {
+  it('puts an awning over the shops that want one, never through a fire ladder', () => {
     for (const p of detail.awnings) {
-      const hit = faceOf(layout, p, 0)!;
-      const g = bayGrid(hit.f.width);
-      const bay = Math.floor((hit.u - FACADE.pillar) / g.bayW);
-      expect(isShop(hit.t, hit.f.idx, bay)).toBe(true);
-      expect(p.y).toBeGreaterThan(FACADE.shopTop);
-      expect(p.y).toBeLessThan(FACADE.signBottom);
-      for (const d of detail.fireDecks) {
-        const near = Math.hypot(d.x - p.x, d.z - p.z) < d.sx / 2 + p.sx / 2 - 0.05 && Math.abs(d.rotY - p.rotY) < 1e-6;
-        expect(near).toBe(false);
-      }
+      const shop = layout.shops.find(s => Math.hypot(s.x - p.x, s.z - p.z) < 1e-6)!;
+      expect(shopDef(shop.id).awning).toBeDefined();
+      for (const d of detail.fireLadders) expect(Math.hypot(d.x - p.x, d.z - p.z)).toBeGreaterThan(p.sx / 2);
     }
   });
 
@@ -160,19 +155,12 @@ describe('generateFacadeDetail', () => {
     }
   });
 
-  it('keeps window details clear of billboards', () => {
-    for (const b of layout.billboards) {
-      const bn = { x: Math.sin(b.rotY), z: Math.cos(b.rotY) };
-      for (const p of [...detail.ac, ...detail.balconies, ...detail.sills]) {
-        if (Math.abs(Math.sin(p.rotY) - bn.x) > 1e-6 || Math.abs(Math.cos(p.rotY) - bn.z) > 1e-6) continue;
-        // Same wall plane (the billboard hangs 0.12 m off it) and overlapping in u and y.
-        const planeGap = (b.x - p.x) * bn.x + (b.z - p.z) * bn.z;
-        if (Math.abs(planeGap - 0.12) > 0.3) continue;
-        const along = Math.abs((b.x - p.x) * -bn.z + (b.z - p.z) * bn.x);
-        const overlapU = along < b.w / 2 + p.sx / 2;
-        const overlapY = p.y < b.y + b.h / 2 && p.y + 0.5 > b.y - b.h / 2;
-        expect(overlapU && overlapY).toBe(false);
-      }
+  it('keeps window details clear of signs', () => {
+    for (const p of [...detail.ac, ...detail.sills]) {
+      const { t, f, u } = faceOf(layout, p, 0)!;
+      const tower = layout.towers.indexOf(t);
+      const area = { u0: u - p.sx / 2, u1: u + p.sx / 2, y0: p.y - 0.05, y1: p.y + 0.05 };
+      for (const s of layout.signs) if (s.tower === tower && s.face === f.idx) expect(overlaps(s.area, area)).toBe(false);
     }
   });
 

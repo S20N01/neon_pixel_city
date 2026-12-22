@@ -8,7 +8,11 @@
   --yellow: #f8df5b;
   --font: 'Press Start 2P', monospace;
   --gutter: max(16px, env(safe-area-inset-left));
+  --zoom: 1;
 }
+/* On bigger screens the game's pixels grow from 2× to 3× and 4× (see Renderer). Everything on top of it grows along. */
+@media (min-width: 1280px) and (min-height: 900px) { :root { --zoom: 1.5; } }
+@media (min-width: 2000px) and (min-height: 1260px) { :root { --zoom: 2; } }
 
 * { box-sizing: border-box; }
 
@@ -29,7 +33,9 @@ html, body {
   position: fixed;
   inset: 0;
   width: 100vw;
+  /* A phone's address bar comes and goes; `dvh` is what is left. */
   height: 100vh;
+  height: 100dvh;
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -55,6 +61,8 @@ button.active { color: var(--void); background: var(--cyan); border-color: var(-
 
 /* ── HUD ─────────────────────────────────────────── */
 #hud { position: fixed; inset: 0; pointer-events: none; }
+/* Touch screens are used up close, and the stick has to be right under the thumb. */
+body:not(.touch) :is(#hud, #start, #options) { zoom: var(--zoom); }
 #hud button { pointer-events: auto; }
 
 #hud-tl {
@@ -69,7 +77,7 @@ button.active { color: var(--void); background: var(--cyan); border-color: var(-
 #clock { color: var(--yellow); }
 #fps { color: var(--muted); font-size: 8px; }
 #fps.hidden { display: none; }
-#visited { color: var(--cyan); font-size: 8px; }
+#finds { color: var(--cyan); font-size: 8px; }
 
 /* Title screen: the HUD stays out of the shot. */
 body.attract #hud { opacity: 0; pointer-events: none; }
@@ -123,7 +131,8 @@ body.attract #hud { opacity: 0; pointer-events: none; }
 }
 /* Been there: the diamond turns hollow, as on the minimap. */
 #compass .venue.seen::before { background: none; border: 2px solid var(--c); box-shadow: none; }
-#compass .venue small { font-size: 6px; color: var(--c); }
+#compass .venue small { font-size: 8px; color: var(--c); transition: opacity 0.15s; }
+#compass .venue small.crowded { opacity: 0; }
 
 /* ── Venue title card ───────────────────────────── */
 #titlecard {
@@ -229,7 +238,7 @@ kbd {
   position: fixed;
   inset: var(--gutter) auto auto var(--gutter);
   width: min(408px, calc(100vw - 2 * var(--gutter)));
-  height: min(584px, calc(100vh - 2 * var(--gutter)));
+  height: min(584px, calc(100dvh / var(--zoom) - 2 * var(--gutter)));
   max-width: none;
   max-height: none;
   margin: 0;
@@ -479,17 +488,33 @@ body.touch #toast { top: 22%; bottom: auto; }
 #start h1 span:first-child { color: var(--magenta); text-shadow: 4px 4px 0 #000, 0 0 24px rgba(240, 79, 168, 0.7); }
 #start h1 span:last-child { color: var(--cyan); text-shadow: 4px 4px 0 #000, 0 0 24px rgba(66, 232, 224, 0.7); }
 #start .tag { font-size: 10px; color: var(--ink); margin: 0; line-height: 1.8; text-shadow: 2px 2px 0 #000; }
-#start .hint { font-size: 8px; color: #b9bde0; margin: 8px 0 0; text-shadow: 2px 2px 0 #000; }
+#start-hint { font-size: 8px; color: #b9bde0; margin: 8px 0 0; text-shadow: 2px 2px 0 #000; }
 #start-status { font-size: 9px; color: var(--yellow); min-height: 1em; margin: 0; }
 .start-buttons { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; opacity: 0.25; pointer-events: none; }
 #start.ready .start-buttons { opacity: 1; pointer-events: auto; }
 .start-buttons button { font-size: 11px; padding: 14px 18px; border-color: var(--magenta); }
 .start-buttons button.ghost { border-color: #34365c; }
 
-@media (max-width: 640px) {
+/* ── Small screens ───────────────────────────────── */
+/* No Escape key to point at. */
+body.touch .resume kbd { display: none; }
+
+@media (max-width: 640px), (max-height: 480px) {
   /* Both live in the Options menu; small screens need the room. */
   #btn-rain, #btn-pixel { display: none; }
+  /* 84 radar pixels again, at 4/3: small screens have dense ones. */
   #minimap { width: 112px; height: 112px; }
   #hud-tl { font-size: 8px; }
+  #hud-tl .brand { font-size: 9px; }
   #buttons button { padding: 7px 6px; font-size: 8px; }
+}
+@media (max-width: 640px) {
+  /* The compass moves in under the readout, next to the minimap. */
+  #compass {
+    top: calc(var(--gutter) + 78px);
+    left: var(--gutter);
+    width: calc(100vw - 112px - 3 * var(--gutter));
+    min-width: 0;
+    transform: none;
+  }
 }

@@ -1,9 +1,10 @@
 // Self-hosted pixel font (Latin subset only): no third-party request, works offline.
 import '@fontsource/press-start-2p/latin-400.css';
 import './style.css';
-import { Input } from './core/Input';
+import { Input, type Command } from './core/Input';
 import { SettingsStore, type Settings } from './core/settings';
 import { Game } from './game/Game';
+import { controls, isTouch } from './ui/controls';
 import { Hud } from './ui/Hud';
 import { OptionsMenu } from './ui/OptionsMenu';
 
@@ -17,6 +18,8 @@ function supportsWebGL2(): boolean {
   }
 }
 
+const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+
 async function boot(): Promise<void> {
   const status = $('start-status');
   if (!supportsWebGL2()) {
@@ -24,9 +27,10 @@ async function boot(): Promise<void> {
     return;
   }
   // Signs are drawn into canvases with the pixel font, so it must be loaded first.
-  await Promise.race([document.fonts.load('16px "Press Start 2P"'), new Promise(r => setTimeout(r, 2500))]);
+  await Promise.race([document.fonts.load('16px "Press Start 2P"'), sleep(2500)]);
   status.textContent = 'BUILDING THE CITY…';
-  await new Promise(r => requestAnimationFrame(r));
+  // Let that show before the browser is busy. A tab in the background gets no frames: it goes ahead, and is ready when you look.
+  await Promise.race([new Promise(r => requestAnimationFrame(r)), sleep(200)]);
 
   const canvas = $<HTMLCanvasElement>('view');
   const input = new Input(canvas, $('stick'));
@@ -51,13 +55,21 @@ async function boot(): Promise<void> {
       game.setMenuOpen(open);
     },
   });
-  game.onMenu = () => menu.open();
 
   const showSettings = (s: Readonly<Settings>): void => setPressed('btn-rain', s.rain);
   settings.subscribe(showSettings);
   showSettings(settings.get());
 
-  // HUD buttons. The keyboard shortcuts click them too (see Game.handleActions).
+  // One command each, whether it comes from a key or from a button.
+  const commands: Record<Command, () => void> = {
+    rain: () => game.toggleRain(),
+    sound: toggleSound,
+    pixel: () => game.cyclePixelScale(),
+    look: () => game.toggleLook(),
+    help: () => menu.open('controls'),
+    menu: () => menu.open(),
+  };
+  input.setCommands(commands);
   const onClick = (id: string, fn: () => void): void => {
     const el = $(id);
     el.addEventListener('click', () => {
@@ -65,16 +77,16 @@ async function boot(): Promise<void> {
       el.blur();
     });
   };
-  onClick('btn-rain', () => game.toggleRain());
-  onClick('btn-sound', toggleSound);
-  onClick('btn-pixel', () => game.cyclePixelScale());
-  onClick('btn-options', () => menu.open());
-  onClick('btn-help', () => menu.open('controls'));
-  onClick('btn-start-options', () => menu.open());
+  onClick('btn-rain', commands.rain);
+  onClick('btn-sound', commands.sound);
+  onClick('btn-pixel', commands.pixel);
+  onClick('btn-options', commands.menu);
+  onClick('btn-help', commands.help);
+  onClick('btn-start-options', commands.menu);
 
   // Touch buttons map onto the same actions as keys.
-  const touch = window.matchMedia('(pointer: coarse)').matches;
-  document.body.classList.toggle('touch', touch);
+  document.body.classList.toggle('touch', isTouch());
+  $('start-hint').textContent = controls().hint;
   $('btn-act').addEventListener('pointerdown', e => {
     e.preventDefault();
     input.trigger('interact');
@@ -84,6 +96,7 @@ async function boot(): Promise<void> {
     input.trigger('jump');
   });
 
+  await game.prepare();
   status.textContent = '';
   game.attract();
   $('start').classList.add('ready');

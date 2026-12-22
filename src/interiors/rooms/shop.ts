@@ -152,7 +152,7 @@ function gondola(k: RoomKit, rng: Rng, x: number, z: number, long: number): void
       }
     }
   }
-  k.block(x - long / 2, x + long / 2, z - 0.43, z + 0.43, 1.35);
+  k.block(x - long / 2, x + long / 2, z - 0.43, z + 0.43);
   // Special offers on top.
   for (let i = 0; i < 4; i++) {
     const px = x - long / 2 + 0.7 + i * 1.2;

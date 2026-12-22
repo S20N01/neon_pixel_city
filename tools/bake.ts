@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { packPictures } from '../src/render/atlas';
 import type { Model } from '../src/render/Modeller';
-import { GLOW_MAX, LIVE, lookByte, Picture, TICKER } from '../src/render/picture';
+import { BLINK, GLOW_MAX, GLOW_STEPS, LIVE, lookByte, Picture, PLAIN, TICKER } from '../src/render/picture';
 
 /** sRGB byte → linear light, and back. */
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
@@ -30,15 +30,36 @@ export function recolour(p: Picture, to: (r: number, g: number, b: number) => re
   return out;
 }
 
-/** Freezes the texels a shader animates in the game: screens, tickers, brake lights. `glow` says how bright each one is. */
-export function still(p: Picture, glow: (x: number, y: number, kind: typeof LIVE | typeof TICKER) => number): Picture {
+/**
+ * Freezes the texels a shader animates in the game: screens, tickers, brake
+ * lights. `glow` says how bright each one is, or null for a hole. Blinking ones are lit.
+ */
+export function still(p: Picture, glow: (x: number, y: number, kind: typeof LIVE | typeof TICKER) => number | null): Picture {
   const out = new Picture(p.width, p.height);
   out.data.set(p.data);
   for (let y = 0; y < p.height; y++) {
     for (let x = 0; x < p.width; x++) {
       const a = (y * p.width + x) * 4 + 3;
-      if (out.data[a]! >= 254) out.data[a] = lookByte(glow(x, y, out.data[a] === 255 ? LIVE : TICKER));
+      if (out.data[a]! >= 254) {
+        const k = glow(x, y, out.data[a] === 255 ? LIVE : TICKER);
+        if (k === null) out.data.fill(0, a - 3, a + 1);
+        else out.data[a] = lookByte(k);
+      } else if (out.data[a]! >= BLINK) out.data[a] = lookByte(1.9);
     }
+  }
+  return out;
+}
+
+/** Gives the texels that take an object's paint a colour of their own. */
+export function dye(p: Picture, color: number): Picture {
+  const out = new Picture(p.width, p.height);
+  const coat = [color >> 16, (color >> 8) & 255, color & 255].map(v => LINEAR[v]!);
+  out.data.set(p.data);
+  for (let i = 0; i < out.data.length; i += 4) {
+    const painted = Math.min(Math.max((PLAIN - out.data[i + 3]!) / GLOW_STEPS, 0), 1);
+    if (!painted || !(out.data[i]! + out.data[i + 1]! + out.data[i + 2]!)) continue;
+    for (let c = 0; c < 3; c++) out.data[i + c] = toByte(LINEAR[out.data[i + c]!]! * (1 - painted + painted * coat[c]!));
+    out.data[i + 3] = PLAIN;
   }
   return out;
 }
@@ -58,26 +79,28 @@ export function join(parts: readonly { model: Model; at?: THREE.Matrix4 }[]): Mo
   return { geometry: mergeGeometries(geometries), skin: picture };
 }
 
-/**
- * A model without a texture, whose corners carry a colour and a glow each,
- * gets a tiny palette to wear instead: one 4×4 swatch per colour.
- */
-export function withPalette(geometry: THREE.BufferGeometry): Model {
-  const color = geometry.getAttribute('color');
-  const glow = geometry.getAttribute('aGlow');
-  const swatches = new Map<string, readonly [index: number, color: number, look: number]>();
-  const c = new THREE.Color();
-  const wears = Array.from({ length: color.count }, (_, i) => {
-    const hex = c.fromBufferAttribute(color as THREE.BufferAttribute, i).getHex();
-    const key = `${hex}:${glow.getX(i)}`;
-    if (!swatches.has(key)) swatches.set(key, [swatches.size, hex, glow.getX(i)]);
-    return swatches.get(key)![0];
+/** A part of a bigger thing as a model of its own: its sheet holds only the pictures it wears. */
+export function cutOut(geometry: THREE.BufferGeometry, sheet: Picture, places: ReadonlyMap<Picture, readonly [x: number, y: number]>): Model {
+  const spots = [...places].map(([p, [x, y]]) => {
+    const now = new Picture(p.width, p.height);
+    now.blit(-x, -y, sheet);
+    return { x, y, now };
   });
-  const skin = new Picture(swatches.size * 4, 4);
-  for (const [index, hex, look] of swatches.values()) skin.rect(index * 4, 0, 4, 4, hex, look);
+  const uv = geometry.getAttribute('uv');
+  // The corners of a triangle all wear the same picture, so its middle says which one.
+  const worn = Array.from({ length: uv.count / 3 }, (_, t) => {
+    const mean = (of: (corner: number) => number): number => (of(t * 3) + of(t * 3 + 1) + of(t * 3 + 2)) / 3;
+    const [u, v] = [mean(i => uv.getX(i)) * sheet.width, mean(i => uv.getY(i)) * sheet.height];
+    return spots.find(({ x, y, now }) => u >= x && u <= x + now.width && v >= y && v <= y + now.height)!;
+  });
+  const { picture, at } = packPictures(worn.map(s => s.now));
   const g = geometry.clone();
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(wears.flatMap(i => [(i + 0.5) / swatches.size, 0.5]), 2));
-  return { geometry: g, skin };
+  const moved = g.getAttribute('uv');
+  worn.forEach(({ x, y, now }, t) => {
+    const [toX, toY] = at.get(now)!;
+    for (let i = t * 3; i < t * 3 + 3; i++) moved.setXY(i, (uv.getX(i) * sheet.width - x + toX) / picture.width, (uv.getY(i) * sheet.height - y + toY) / picture.height);
+  });
+  return { geometry: g, skin: picture };
 }
 
 export interface BakeOptions {
@@ -88,6 +111,8 @@ export interface BakeOptions {
   glass?: boolean;
   /** Draw the backs of faces too. */
   bothSides?: boolean;
+  /** Leave out what was never painted, like the gaps between spokes. Unless told, `bake` looks for itself. */
+  holes?: boolean;
 }
 
 /** Textures read from the top row down, pictures from the bottom up: hence the turned rows here and the flipped v below. */
@@ -100,12 +125,12 @@ function texture(width: number, height: number, data: Uint8Array<ArrayBuffer>): 
   return t;
 }
 
-export function bakeMaterial(skin: Picture, { name, paint = 0xffffff, glass = false, bothSides = glass }: BakeOptions): THREE.MeshStandardMaterial {
+export function bakeMaterial(skin: Picture, { name, paint = 0xffffff, glass = false, bothSides = glass, holes = false }: BakeOptions): THREE.MeshStandardMaterial {
   const { width, height, data } = skin;
   const base = new Uint8Array(data.length);
   const shine = new Uint8Array(data.length);
   const coat = new THREE.Color(paint).toArray();
-  const looks = Float32Array.from({ length: width * height }, (_, i) => (data[i * 4 + 3]! - 128) / 125);
+  const looks = Float32Array.from({ length: width * height }, (_, i) => (data[i * 4 + 3]! - PLAIN) / GLOW_STEPS);
   const brightest = glass ? 0 : looks.reduce((m, k) => Math.max(m, k), 0) * GLOW_MAX;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -121,7 +146,8 @@ export function bakeMaterial(skin: Picture, { name, paint = 0xffffff, glass = fa
         base[to + c] = toByte(v * reflects);
         shine[to + c] = brightest ? toByte((v * glow) / brightest) : 0;
       }
-      base[to + 3] = glass ? Math.round(Math.min(Math.max(look, 0), 1) * 255) : 255;
+      const hole = holes && !data.subarray(from * 4, from * 4 + 4).some(Boolean);
+      base[to + 3] = glass ? Math.round(Math.min(Math.max(look, 0), 1) * 255) : hole ? 0 : 255;
       shine[to + 3] = 255;
     }
   }
@@ -131,6 +157,7 @@ export function bakeMaterial(skin: Picture, { name, paint = 0xffffff, glass = fa
     roughness: 1,
     metalness: 0,
     transparent: glass,
+    alphaTest: holes ? 0.5 : 0,
     side: bothSides ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (brightest) {
@@ -152,9 +179,30 @@ export function tidy(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return mergeVertices(g, 1e-5);
 }
 
+/** Whether any face wears texels that were never painted. A sheet always has some between its pictures: those don't count. */
+function hasHoles({ geometry, skin: { width, height, data } }: Model): boolean {
+  const uv = geometry.getAttribute('uv');
+  const [x, y] = [(i: number): number => uv.getX(i) * width, (i: number): number => uv.getY(i) * height];
+  /** Which side of the line through two corners a point is on. */
+  const side = (a: number, b: number, px: number, py: number): number => (x(b) - x(a)) * (py - y(a)) - (y(b) - y(a)) * (px - x(a));
+  for (let t = 0; t < uv.count; t += 3) {
+    const corners = [t, t + 1, t + 2];
+    const [left, right, low, high] = [Math.min(...corners.map(x)), Math.max(...corners.map(x)), Math.min(...corners.map(y)), Math.max(...corners.map(y))];
+    for (let row = Math.floor(low); row < high; row++) {
+      for (let col = Math.floor(left); col < right; col++) {
+        const sides = [side(t, t + 1, col + 0.5, row + 0.5), side(t + 1, t + 2, col + 0.5, row + 0.5), side(t + 2, t, col + 0.5, row + 0.5)];
+        if (!sides.every(s => s > 0) && !sides.every(s => s < 0)) continue;
+        const i = (row * width + col) * 4;
+        if (!(data[i]! + data[i + 1]! + data[i + 2]! + data[i + 3]!)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** A finished model as a mesh any glTF program can show. */
 export function bake(model: Model, options: BakeOptions): THREE.Mesh {
-  const mesh = new THREE.Mesh(tidy(model.geometry), bakeMaterial(model.skin, options));
+  const mesh = new THREE.Mesh(tidy(model.geometry), bakeMaterial(model.skin, { holes: hasHoles(model), ...options }));
   mesh.name = options.name;
   return mesh;
 }

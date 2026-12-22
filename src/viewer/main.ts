@@ -163,7 +163,9 @@ function boot(): void {
 
   // The shelves: native radio buttons, so Tab and the arrow keys work by themselves.
   const sprites = new Map<Card, HTMLCanvasElement>();
+  let group = '';
   for (const card of cards) {
+    if (card.group !== group) $('shelves').append(Object.assign(document.createElement('h2'), { textContent: (group = card.group) }));
     const label = document.createElement('label');
     label.title = card.title;
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'model', value: card.file });

@@ -8,14 +8,18 @@
   --cyan: #42e8e0;
   --magenta: #f04fa8;
   --yellow: #f8df5b;
+  --zoom: 1;
 }
+/* Bigger screens get bigger pixels on the turntable (see Renderer), and the page around it grows along, as in the game. */
+@media (min-width: 1280px) and (min-height: 900px) { :root { --zoom: 1.5; } }
+@media (min-width: 2000px) and (min-height: 1260px) { :root { --zoom: 2; } }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
 body {
   display: grid;
-  grid-template: 'machine free' minmax(0, 1fr) 'machine caption' auto / 424px minmax(0, 1fr);
+  grid-template: 'machine free' minmax(0, 1fr) 'machine caption' auto / calc(424px * var(--zoom)) minmax(0, 1fr);
   height: 100dvh;
   margin: 0;
   overflow: hidden;
@@ -35,7 +39,7 @@ a:hover { color: var(--ink); }
   position: fixed;
   inset: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   cursor: grab;
@@ -43,6 +47,7 @@ a:hover { color: var(--ink); }
 }
 #stage:active { cursor: grabbing; }
 #free { grid-area: free; pointer-events: none; }
+:is(#machine, #caption) { zoom: var(--zoom); }
 
 /* ── The machine: all models, on lit shelves ─────── */
 #machine {
@@ -51,7 +56,7 @@ a:hover { color: var(--ink); }
   display: flex;
   flex-direction: column;
   align-self: start;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh / var(--zoom) - 32px);
   margin: 16px 0 16px 16px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -79,6 +84,7 @@ a:hover { color: var(--ink); }
   background: var(--deep);
   border: 2px solid var(--frame);
 }
+#shelves h2 { grid-column: 1 / -1; padding: 10px 10px 0; font-size: 8px; color: var(--yellow); }
 #shelves label { position: relative; display: block; cursor: pointer; }
 #shelves input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 #shelves canvas {

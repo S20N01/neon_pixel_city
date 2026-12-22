@@ -221,7 +221,7 @@ function command(k: RoomKit, rng: Rng): void {
         k.tube(0.04, 0.04, 0.38, 0, 0.05, 0, 0x8f93a8, null, 6);
         k.box(0.56, 0.1, 0.54, 0, 0.43, 0, { all: 0x232b34, top: 0x39434e });
         k.box(0.52, 0.72, 0.1, 0, 0.58, 0.3, { all: 0x232b34, back: paint(0.52, 0.72, (p, w, h) => (bevel(p, 0, 0, w, h, 0x2c343e), p.rect(3, 2, 2, h - 4, GREEN, 0.5))) });
-        k.block(-0.28, 0.28, -0.28, 0.35, 1.2);
+        k.block(-0.28, 0.28, -0.28, 0.35);
       });
     }
     const root = k.person(ROOT, -0.9, 1, 0, { lift: -0.04, solid: false });

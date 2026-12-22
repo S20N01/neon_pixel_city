@@ -1,5 +1,7 @@
 /** DOM HUD: clock, location, prompt, toasts, compass and the minimap's place in it. */
+import type { PixelSize } from '../core/settings';
 import type { CityLayout } from '../world/cityLayout';
+import { Compass } from './Compass';
 import { Minimap, type MapMarker } from './Minimap';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -12,87 +14,28 @@ export class Hud {
   private readonly toastEl = $('toast');
   private readonly fps = $('fps');
   private readonly map = new Minimap($<HTMLCanvasElement>('minimap'));
+  private readonly compass = new Compass($('compass'));
   private toastTimer = 0;
   private lastPrompt = '';
   private lastClock = '';
-  private readonly compass = $('compass');
-  private readonly compassItems: { id: string; el: HTMLElement; dist: HTMLElement | null; angle: number; x: number; z: number }[] = [];
   private readonly title = $('titlecard');
   private titleTimer = 0;
-  /** Cached so the per-frame update never forces a layout read. */
-  private compassHalf = 0;
-  private compassOn = false;
   private mapOn = false;
   /** Player preferences (Options → screen) and whether the current level has a map at all. */
   private prefs = { minimap: true, compass: true };
   private mapWanted = false;
 
-  constructor() {
-    window.addEventListener('resize', () => this.measureCompass());
-  }
-
-  private measureCompass(): void {
-    this.compassHalf = this.compass.clientWidth / 2;
-  }
-
   /** Sets up the minimap and the compass for the city. Call once. */
   buildNavigation(layout: CityLayout, markers: readonly MapMarker[]): void {
     this.map.setCity(layout, markers);
-    this.buildCompass(markers);
+    this.compass.setPlaces(markers);
   }
 
-  /** Compass ticks (cardinals) and one marker per venue. */
-  private buildCompass(markers: readonly MapMarker[]): void {
-    const cardinals: [string, number][] = [['N', 0], ['E', -Math.PI / 2], ['S', Math.PI], ['W', Math.PI / 2]];
-    for (const [label, angle] of cardinals) {
-      const el = document.createElement('span');
-      el.className = 'cardinal';
-      el.textContent = label;
-      this.compass.append(el);
-      this.compassItems.push({ id: label, el, dist: null, angle, x: NaN, z: NaN });
-    }
-    for (const m of markers) {
-      const el = document.createElement('span');
-      el.className = 'venue';
-      el.style.setProperty('--c', hex(m.color));
-      el.title = m.name;
-      const dist = document.createElement('small');
-      el.append(dist);
-      this.compass.append(el);
-      this.compassItems.push({ id: m.id, el, dist, angle: 0, x: m.x, z: m.z });
-    }
-  }
-
-  private updateCompass(px: number, pz: number, camYaw: number): void {
-    const halfWidth = this.compassHalf;
-    for (const it of this.compassItems) {
-      let angle = it.angle;
-      if (it.dist) {
-        const dx = it.x - px;
-        const dz = it.z - pz;
-        angle = Math.atan2(-dx, -dz);
-        const text = `${Math.round(Math.hypot(dx, dz))}M`;
-        if (it.dist.textContent !== text) it.dist.textContent = text;
-      }
-      let rel = angle - camYaw;
-      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-      const visible = Math.abs(rel) < Math.PI / 2;
-      it.el.style.opacity = visible ? String(1 - Math.abs(rel) / (Math.PI / 2) * 0.7) : '0';
-      it.el.style.transform = `translateX(${(-rel / (Math.PI / 2)) * halfWidth}px)`;
-    }
-  }
-
-  private showCompass(visible: boolean): void {
-    this.compassOn = visible;
-    this.compass.classList.toggle('hidden', !visible);
-    if (visible) this.measureCompass();
-  }
-
-  /** Places already visited turn hollow on the compass and the minimap. */
-  setVisited(ids: ReadonlySet<string>, total: number): void {
-    $('visited').textContent = `PLACES ${ids.size}/${total}`;
-    this.map.setSeen(ids);
-    for (const it of this.compassItems) it.el.classList.toggle('seen', ids.has(it.id));
+  /** What has been found so far. Places already visited turn hollow on the compass and the minimap. */
+  setFinds(tally: string, visited: ReadonlySet<string>): void {
+    $('finds').textContent = tally;
+    this.map.setSeen(visited);
+    this.compass.setSeen(visited);
   }
 
   /** Big cinematic venue title. */
@@ -149,9 +92,8 @@ export class Hud {
     this.fps.textContent = `${Math.round(fps)} FPS · ${pixelScale}×`;
   }
 
-  /** @param auto the game picks the size (shown instead of the number) */
-  setPixelLabel(scale: number, auto = false): void {
-    $('btn-pixel').textContent = auto ? 'PIXEL AUTO' : `PIXEL ${scale}×`;
+  setPixelLabel(size: PixelSize): void {
+    $('btn-pixel').textContent = size === 'auto' ? 'PIXEL AUTO' : `PIXEL ${size}×`;
   }
 
   /** Map and compass belong to the street; the player can also switch either off. */
@@ -159,13 +101,13 @@ export class Hud {
     this.mapWanted = visible;
     this.mapOn = visible && this.prefs.minimap;
     this.map.canvas.classList.toggle('hidden', !this.mapOn);
-    this.showCompass(visible && this.prefs.compass);
+    this.compass.show(visible && this.prefs.compass);
   }
 
   /** Redraws the minimap and compass. Yaw convention: 0 = facing -z. */
   updateNavigation(px: number, pz: number, heading: number, camYaw: number, time: number): void {
     if (this.mapOn) this.map.draw(px, pz, heading, camYaw, time);
-    if (this.compassOn) this.updateCompass(px, pz, camYaw);
+    this.compass.update(px, pz, camYaw);
   }
 
   setPrefs(p: { minimap: boolean; compass: boolean; fps: boolean }): void {

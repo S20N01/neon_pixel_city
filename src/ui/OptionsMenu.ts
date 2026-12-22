@@ -19,6 +19,7 @@ import {
   type Settings,
   type SettingsStore,
 } from '../core/settings';
+import { controls } from './controls';
 
 export interface OptionsHooks {
   sound: { isOn(): boolean; toggle(): void };
@@ -42,7 +43,8 @@ type Row =
   | (Labelled & { kind: 'switch'; key: SwitchKey })
   | (Labelled & { kind: 'meter'; key: RangeKey; sound?: true })
   | (Labelled & { kind: 'sound' })
-  | { kind: 'keys'; keys: readonly (readonly [string, string])[] };
+  /** What to press (see controls.ts). */
+  | { kind: 'keys' };
 
 const TABS: readonly { id: TabId; label: string; hint: string; rows: readonly Row[] }[] = [
   {
@@ -68,7 +70,7 @@ const TABS: readonly { id: TabId; label: string; hint: string; rows: readonly Ro
       { kind: 'meter', key: 'glow', label: 'NEON GLOW', hint: 'HOW FAR THE SIGNS BLEED INTO THE NIGHT.' },
       { kind: 'switch', key: 'reflections', label: 'REFLECTIONS', hint: 'THE CITY MIRRORED IN THE WET STREET.' },
       { kind: 'switch', key: 'lens', label: 'LENS BLUR', hint: 'MINIATURE BLUR AWAY FROM YOUR COURIER.' },
-      { kind: 'switch', key: 'film', label: 'FILM GRAIN', hint: 'GRAIN, COLOUR FRINGES AND DARK CORNERS.' },
+      { kind: 'switch', key: 'film', label: 'FILM GRAIN', hint: 'GRAIN AND DARK CORNERS.' },
       { kind: 'switch', key: 'rain', label: 'RAIN', hint: 'RAINFALL, AND THE SOUND OF IT.' },
     ],
   },
@@ -77,7 +79,7 @@ const TABS: readonly { id: TabId; label: string; hint: string; rows: readonly Ro
     label: 'SOUND',
     hint: 'VOLUMES ARE REMEMBERED. SOUND STARTS OFF ON EACH VISIT.',
     rows: [
-      { kind: 'sound', label: 'SOUND', hint: 'EVERYTHING YOU HEAR. THE M KEY DOES THIS TOO.' },
+      { kind: 'sound', label: 'SOUND', hint: 'EVERYTHING YOU HEAR, ON OR OFF.' },
       { kind: 'meter', key: 'music', label: 'MUSIC', hint: 'THE SYNTH PAD AND THE CLUB BEAT.', sound: true },
       { kind: 'meter', key: 'effects', label: 'EFFECTS', hint: 'DOORS, FOOTSTEPS, HORNS AND PICKUPS.', sound: true },
       { kind: 'meter', key: 'ambience', label: 'AMBIENCE', hint: 'THE RAIN ON THE STREETS.', sound: true },
@@ -88,22 +90,10 @@ const TABS: readonly { id: TabId; label: string; hint: string; rows: readonly Ro
     label: 'CONTROLS',
     hint: 'FOLLOW THE FLOATING DIAMONDS. SIX PLACES ARE OPEN TONIGHT.',
     rows: [
-      { kind: 'meter', key: 'lookSpeed', label: 'CAMERA SPEED', hint: 'HOW FAST DRAGGING AND Q / C TURN THE VIEW.' },
+      { kind: 'meter', key: 'lookSpeed', label: 'CAMERA SPEED', hint: 'HOW FAST THE VIEW TURNS WHEN YOU DRAG IT.' },
+      { kind: 'switch', key: 'autoTurn', label: 'AUTO TURN', hint: 'THE CAMERA TURNS TO WHERE YOU ARE WALKING.' },
       { kind: 'switch', key: 'invertY', label: 'INVERT Y', hint: 'DRAG UP TO LOOK DOWN.' },
-      {
-        kind: 'keys',
-        keys: [
-          ['WASD / ARROWS', 'WALK'],
-          ['SHIFT', 'RUN'],
-          ['SPACE', 'JUMP'],
-          ['DRAG / Q C', 'LOOK AROUND'],
-          ['WHEEL', 'ZOOM'],
-          ['E / ENTER', 'GO IN, INTERACT'],
-          ['R / M', 'RAIN, SOUND'],
-          ['P / V', 'PIXELS, ART STYLE'],
-          ['ESC / O', 'OPTIONS'],
-        ],
-      },
+      { kind: 'keys' },
     ],
   },
   {
@@ -252,7 +242,7 @@ export class OptionsMenu {
 
   private buildRow(row: Row): HTMLElement {
     if (row.kind === 'keys') {
-      return h('dl', { class: 'keys' }, ...row.keys.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+      return h('dl', { class: 'keys' }, ...controls().list.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
     }
     const id = `opt-${row.kind === 'sound' ? 'sound-on' : row.key}`;
     const label = h('span', { class: 'label', id: `${id}-label` }, row.label);

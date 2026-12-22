@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +46,15 @@ describe('the files in models/', () => {
     expect(cards.map(c => c.file)).toEqual(EXHIBITS.map(e => e.file));
   });
 
+  it('stand together by shelf', () => {
+    const shelves = EXHIBITS.map(e => e.group).filter((g, i, all) => g !== all[i - 1]);
+    expect(shelves).toEqual([...new Set(shelves)]);
+  });
+
+  it('are built where the list says', () => {
+    for (const { file, source } of EXHIBITS) expect(existsSync(new URL(`../${source}`, import.meta.url)), `${file}: ${source}`).toBe(true);
+  });
+
   // Fails after a model was changed in the code: run `npm run models` and commit the new files.
   it.each(EXHIBITS.map(e => [e.file, e] as const))('%s.glb is what the code builds', async (file, exhibit) => {
     const { glb, card } = await toGlb(exhibit);
@@ -73,11 +82,12 @@ describe('the files in models/', () => {
 describe('the courier file', () => {
   const { object, clips } = EXHIBITS.find(e => e.file === 'courier')!.build();
 
-  it('has the bones a person has', () => {
+  it('has the bones a person has, and some for what it carries', () => {
     const bones: string[] = [];
     object.traverse(o => void (o instanceof THREE.Bone && bones.push(o.name)));
     const limbs = ['thigh', 'knee', 'ankle', 'shoulder', 'elbow', 'hand'].flatMap(n => [`${n}_L`, `${n}_R`]);
-    expect(bones.sort()).toEqual(['hips', 'spine', 'chest', 'head', ...limbs].sort());
+    const extras = ['box', 'charm', 'stowed', 'ear_L', 'ear_R'];
+    expect(bones.sort()).toEqual(['hips', 'spine', 'chest', 'head', ...limbs, ...extras].sort());
   });
 
   it.each(['Idle', 'Jog', 'Sprint'])('loops %s without a jump', name => {

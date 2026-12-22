@@ -4,9 +4,11 @@
  * room (see StreetMirror); screens run tiny programs, drawn texel by texel.
  */
 import * as THREE from 'three';
-import { BAYER, CUTAWAY, CUTAWAY_GLSL, HASH, LOOK, pictureTexture } from '../render/materials';
-import { GLOW_MAX, type Picture } from '../render/picture';
-import type { StreetMirror } from '../render/wetGround';
+import { cutaway, CUTAWAY, CUTAWAY_UNIFORMS } from '../render/cutaway';
+import { BAYER, HASH, LOOK, TEXEL_GLSL } from '../render/glsl';
+import { pictureTexture } from '../render/pictureTexture';
+import type { Picture } from '../render/picture';
+import type { StreetMirror } from '../render/StreetMirror';
 
 /** Lights a room can have. */
 export const ROOM_LIGHTS = 8;
@@ -107,25 +109,25 @@ export function createRoomMaterial(sheet: Picture, room: RoomUniforms): THREE.Sh
     fragmentShader: /* glsl */ `
       uniform sampler2D uMap;
       uniform vec2 uTexels;
-      uniform vec3 uCutA;
-      uniform vec3 uCutB;
-      uniform float uCutR;
+      ${CUTAWAY_UNIFORMS}
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec2 vAt;
       ${HASH}
       ${BAYER}
+      ${TEXEL_GLSL}
       ${LIGHT_GLSL}
       void main() {
-        ${CUTAWAY_GLSL}
+        ${cutaway('room')}
         vec3 n = normalize(vNormalW);
         vec2 cell = floor(vAt * uTexels);
         vec4 t = texture2D(uMap, vAt);
-        float glow = max((t.a * 255.0 - 128.0) / 125.0, 0.0) * ${GLOW_MAX.toFixed(1)};
+        float glow = glowOf(t.a);
         int code = int(texelFetch(uMap, ivec2(cell), 0).a * 255.0 + 0.5);
         if (code == 0) discard;
         if (code == 255) glow = h21(cell + floor(uTime * (1.0 + 5.0 * h21(cell))) * 0.37) > 0.4 ? 2.2 : 0.12;
         else if (code == 254) glow = mod(cell.x + cell.y - floor(uTime * 7.0), 6.0) < 3.0 ? 2.4 : 0.25;
+        else if (blinks(code)) glow = blinking(code, uTime);
         // Lit things hardly take any light from the room.
         float exposed = max(1.0 - glow * 1.6, 0.0);
         vec3 light = roomLight(n, vWorld, cell);
@@ -164,6 +166,7 @@ export function createFloorMaterial(picture: Picture, room: RoomUniforms, mirror
       varying vec2 vAt;
       ${HASH}
       ${BAYER}
+      ${TEXEL_GLSL}
       ${LIGHT_GLSL}
 
       vec3 mirrored(vec3 at, vec2 shift, float blur) {
@@ -196,7 +199,7 @@ export function createFloorMaterial(picture: Picture, room: RoomUniforms, mirror
       void main() {
         vec2 cell = floor(vAt * uTexels);
         vec4 t = texture2D(uMap, vAt);
-        float glow = max((t.a * 255.0 - 128.0) / 125.0, 0.0) * ${GLOW_MAX.toFixed(1)};
+        float glow = glowOf(t.a);
         int code = int(texelFetch(uMap, ivec2(cell), 0).a * 255.0 + 0.5);
         if (code >= 254) glow = 0.0;
         vec3 light = roomLight(vec3(0.0, 1.0, 0.0), vWorld, cell);
@@ -335,9 +338,7 @@ export function createScreensMaterial(room: RoomUniforms): THREE.ShaderMaterial 
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uDrop;
-      uniform vec3 uCutA;
-      uniform vec3 uCutB;
-      uniform float uCutR;
+      ${CUTAWAY_UNIFORMS}
       flat varying vec4 vScreen;
       flat varying vec3 vTint;
       varying vec2 vAt;
@@ -658,7 +659,7 @@ export function createScreensMaterial(room: RoomUniforms): THREE.ShaderMaterial 
       }
 
       void main() {
-        ${CUTAWAY_GLSL}
+        ${cutaway('room')}
         vec2 s = vScreen.xy;
         vec2 c = clamp(floor(vAt * s), vec2(0.0), s - 1.0);
         int kind = int(vScreen.z + 0.5);

@@ -1,14 +1,15 @@
 /**
- * What stands on the pavements: lamps, hydrants, bins, benches, bus shelters
- * and vending machines. Each builder returns one small painted model that
- * faces −z, the road, like everything on the street. Sizes are in metres,
- * pictures have 16 texels to the metre.
+ * What stands on the pavements: lamps, hydrants, bins, benches and bus
+ * shelters (the vending machines have a file of their own). Each builder
+ * returns one small painted model that faces −z, the road, like everything on
+ * the street. Sizes are in metres, pictures have 16 texels to the metre.
  */
 import { Rng } from '../core/rng';
 import { bevel, paint, panel } from '../render/brushes';
-import { Modeller, type Model } from '../render/Modeller';
-import { darker, GLOW_MAX, lighter, PAINT, Picture, textWidth } from '../render/picture';
+import { lumps, Modeller, type Model } from '../render/Modeller';
+import { darker, GLOW_MAX, lighter, Picture, textWidth } from '../render/picture';
 import { BOWL, CRAB, INK, solid } from '../render/stamps';
+import { facingRoad } from './parts';
 
 const IRON = 0x3d4474;
 const STEEL = 0x6a74a6;
@@ -20,12 +21,6 @@ const ICE = 0xd2ecff;
 export const LAMP = { y: 5.25, reach: 1.1 } as const;
 /** Half the width of a shelter, where its glass stands, and the height of its ceiling. */
 const SHELTER = { half: 1.78, back: 0.5, ceiling: 2.36 } as const;
-
-function facingRoad(build: (m: Modeller) => void): Model {
-  const m = new Modeller();
-  m.place(0, 0, Math.PI, () => build(m));
-  return m.model();
-}
 
 export const lampModel = (): Model =>
   facingRoad(m => {
@@ -97,7 +92,7 @@ export const binModel = (): Model =>
     // Never quite empty enough: a cup left on the lid, a can beside it, a sack against its side.
     m.tube(0.04, 0.05, 0.14, 0.17, 0.93, 0.04, 0xf4ead8, 0x5a3424, 6);
     m.box(0.07, 0.12, 0.07, -0.14, 0.93, -0.06, { all: 0xe8483e, top: 0xd8dcea });
-    m.blob(0.56, 0.18, 0.02, 0.22, 0.85, SACK, 0.16, (ring, side) => Math.sin(ring * 12.9 + side * 78.2), 7, 4);
+    m.blob(0.56, 0.18, 0.02, 0.22, 0.85, SACK, 0.16, lumps(0), 7, 4);
     m.box(0.07, 0.1, 0.07, 0.56, 0.33, 0.02, lighter(SACK, 0.25));
   });
 
@@ -246,78 +241,3 @@ export function coverPicture(): Picture {
   for (const [x, y, w, h] of [[8, 11, 8, 2], [11, 8, 2, 8], [4, 15, 3, 1], [17, 8, 3, 1], [15, 17, 1, 3], [8, 4, 1, 3]] as const) p.rect(x, y, w, h, 0xff9a4c, 1.4);
   return p;
 }
-
-const CANS = [0xe8382e, 0x2f8fe0, 0xf89a2a, 0x3fc070, 0xf4e04a, 0x9a4ae0];
-
-/** Cold drinks in the owner's colour, snacks next to them, and a bin for the bottles. */
-export const vendingModel = (): Model =>
-  facingRoad(m => {
-    const rng = new Rng(23);
-    const TALL = 1.9;
-    /** The instance colours whatever is left in PAINT; the greys shade it. */
-    const COAT = 0xd0d0d0;
-    const DARK = 0x3b4170;
-
-    const drinks = paint(1, TALL, (p, w, h) => {
-      bevel(p, 0, 0, w, h, COAT, PAINT);
-      p.rect(0, 0, w, 1, INK);
-      p.rect(1, 22, 14, 7, 0xfff6e0, 0.95);
-      p.text(3, 23, 'ZAP', 0xc81f4a, 0.5);
-      // Three lit shelves, a price under every can.
-      p.rect(1, 8, 14, 13, 0xb8dcf4, 0.42);
-      p.rect(1, 20, 14, 1, 0xffffff, 1.02);
-      for (let y = 8; y < 20; y += 4) {
-        p.rect(1, y, 14, 1, 0x4a5a80, 0.4);
-        for (let x = 2; x < 14; x += 3) {
-          const can = rng.pick(CANS);
-          p.rect(x, y + 1, 2, 3, can, 0.75);
-          p.px(x, y + 2, lighter(can, 0.6), 0.9);
-          p.px(x, y, rng.chance(0.5) ? 0xff5a6a : 0x7fd0ff, 1.5);
-        }
-      }
-      // Flap, coins and the display.
-      p.rect(1, 2, 8, 4, INK);
-      p.rect(1, 6, 8, 1, 0x8a8a8a, PAINT);
-      p.rect(10, 2, 5, 5, 0x20243f);
-      p.rect(11, 5, 3, 1, 0x7dffb0, 1.5);
-      p.px(11, 3, 0xe4e8f4);
-      p.px(13, 3, 0x42e8e0, 1.3);
-    });
-    const snacks = paint(0.94, TALL, (p, w, h) => {
-      bevel(p, 0, 0, w, h, DARK);
-      p.rect(0, 0, w, 1, INK);
-      p.rect(1, 22, 13, 7, 0xff9a4c, 0.95);
-      p.text(2, 23, 'EAT', 0x3a1030, 0.2);
-      p.rect(1, 5, 9, 16, 0xf8dcb0, 0.34);
-      for (let y = 5; y < 21; y += 4) {
-        p.rect(1, y, 9, 1, 0x8a7a94, 0.4);
-        for (let x = 1; x < 10; x += 3) {
-          const bag = rng.pick(CANS);
-          p.rect(x, y + 1, 2, 3, bag, 0.65);
-          p.rect(x, y + 2, 2, 1, lighter(bag, 0.55), 0.7);
-        }
-      }
-      p.rect(11, 16, 3, 3, 0x7dffb0, 1.1);
-      for (let y = 10; y < 15; y += 2) for (let x = 11; x < 14; x++) p.px(x, y, x === 12 ? 0x8f9ac8 : 0xd8e0ff, 0.5);
-      p.rect(12, 7, 1, 2, INK);
-      p.rect(2, 1, 8, 3, INK);
-      p.rect(2, 4, 8, 1, lighter(DARK, 0.4));
-    });
-    const side = (color: number, look: number): Picture =>
-      paint(0.72, TALL, (p, w, h) => {
-        bevel(p, 0, 0, w, h, color, look);
-        for (let y = 3; y < 10; y += 2) p.rect(2, y, w - 4, 1, darker(color, 0.5), look);
-      });
-    const coat = side(COAT, PAINT);
-    const dark = side(DARK, 0);
-    m.box(1, TALL, 0.72, -0.69, 0, 0, { front: drinks, back: coat, sides: coat, top: [darker(COAT, 0.35), PAINT] });
-    m.box(0.94, TALL, 0.72, 0.3, 0, 0, { front: snacks, back: dark, sides: dark, top: darker(DARK, 0.2) });
-    const holes = paint(0.38, 0.9, (p, w, h) => {
-      bevel(p, 0, 0, w, h, 0x3f8ad0);
-      p.rect(1, 9, 4, 3, INK);
-      p.rect(1, 3, 4, 4, 0xf4f0e4);
-      p.rect(2, 4, 2, 2, 0x3d9a4a);
-    });
-    m.box(0.38, 0.9, 0.5, 0.99, 0, -0.06, { front: holes, all: panel(0.5, 0.9, 0x3674b4), top: 0x2c5c92 });
-    m.box(0.07, 0.13, 0.07, 0.94, 0.9, 0, { all: 0x65d68a, top: 0xd8dcea });
-  });

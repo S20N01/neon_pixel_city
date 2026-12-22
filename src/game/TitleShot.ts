@@ -5,9 +5,10 @@
  * to the courier rather than cutting.
  */
 import * as THREE from 'three';
-import { TITLE_SHOT as T, type CameraView } from '../config';
+import { TITLE_SHOT as T } from '../config';
+import { fieldOfView } from './lens';
 
-const { clamp, degToRad, lerp, radToDeg, smootherstep } = THREE.MathUtils;
+const { lerp, smootherstep } = THREE.MathUtils;
 
 export class TitleShot {
   private progress = 0;
@@ -39,7 +40,7 @@ export class TitleShot {
   }
 
   /** Call after the rig has placed the camera; this carries it there from the orbit. */
-  update(dt: number, time: number, focus: THREE.Vector3, view: CameraView): void {
+  update(dt: number, time: number, focus: THREE.Vector3): void {
     // From the far side of the pond it's a longer way, so it takes longer.
     if (this.leaving) this.progress = Math.min(1, this.progress + dt / (T.handover * (1 + Math.abs(this.swing) / 6)));
     const k = this.landed;
@@ -56,9 +57,7 @@ export class TitleShot {
     const y = lerp(T.height + (this.still ? 0 : Math.sin(time * 0.17) * T.bob), cam.position.y, k);
     cam.position.set(x + Math.sin(a) * r, y, z + Math.cos(a) * r);
     cam.lookAt(this.aim.set(x, T.lookHeight, z).lerp(focus, k));
-    // An upright screen needs a wider lens to see all of the pond.
-    const wide = clamp(1.15 / cam.aspect, 1, 1.6);
-    cam.fov = lerp(radToDeg(2 * Math.atan(Math.tan(degToRad(T.fov / 2)) * wide)), view.fov, k);
+    cam.fov = lerp(fieldOfView(T.fov, cam.aspect), cam.fov, k);
     cam.near = lerp(T.near, cam.near, k);
     cam.updateProjectionMatrix();
   }

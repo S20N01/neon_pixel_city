@@ -22,4 +22,12 @@ export class Rng {
   chance(p: number): boolean {
     return this.next() < p;
   }
+  /** Mixes a list up, in place. */
+  shuffle<T>(items: T[]): T[] {
+    for (let i = items.length - 1; i > 0; i--) {
+      const k = this.int(0, i);
+      [items[i], items[k]] = [items[k]!, items[i]!];
+    }
+    return items;
+  }
 }

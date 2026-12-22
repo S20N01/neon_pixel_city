@@ -4,17 +4,20 @@
  * the simulation and the collision world consume exactly the same layout.
  *
  * Placement is rule-based so the city reads as plausible:
- *  - signs and blade banners only hang on facades that face a street
+ *  - shops and signs are only on facades that face a street
  *  - hydrants sit near corners, bins beside lamps, shelters between two lamps
  *  - cables span a street between two facades that actually face each other
  *  - nothing blocks a door, a crosswalk landing or the pedestrian path
  */
-import { CITY, LANDMARKS, NEON_KEYS, type Face, type LandmarkDef, type LandmarkId, type NeonKey } from '../config';
+import { CITY, LANDMARKS, NEON_KEYS, type Face, type Landmark, type LandmarkId, type NeonKey } from '../config';
 import { Rng } from '../core/rng';
 import type { Box } from '../core/Collision';
-
-/** Bit flags for which tower faces look onto a road. */
-export const FACE = { px: 1, nx: 2, pz: 4, nz: 8 } as const;
+import { FACE } from './faces';
+import { placeClutter, type Thing } from './clutterLayout';
+import { placeShops, type ShopPlace } from './shopLayout';
+import { placeSigns, type SignPlace } from './signLayout';
+import { placeStrays, type Perch } from './strays';
+import { placeYards, yardSolids, type Yard } from './yards/layout';
 
 export interface Tower {
   x: number;
@@ -42,7 +45,7 @@ export interface CityBlock extends Box {
 }
 
 export interface LandmarkPlacement {
-  def: LandmarkDef;
+  def: Landmark;
   x: number;
   z: number;
   w: number;
@@ -55,26 +58,6 @@ export interface LandmarkPlacement {
   /** Y rotation that turns a -z facing object to face `front`. */
   rotY: number;
   block: number;
-}
-
-export interface Billboard {
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-  w: number;
-  h: number;
-  variant: number;
-}
-
-/** Vertical neon blade sign sticking out from a facade. */
-export interface Banner {
-  x: number;
-  y: number;
-  z: number;
-  rotY: number;
-  h: number;
-  variant: number;
 }
 
 export interface Prop {
@@ -97,6 +80,38 @@ export interface Cable {
   tint: NeonKey;
 }
 
+export type GateId = 'neon' | 'cat' | 'rain' | 'star';
+
+/** A neon gate across a street. */
+export interface Gate {
+  id: GateId;
+  x: number;
+  z: number;
+  /** 0 when the street runs along z. */
+  rotY: number;
+}
+
+/** What a set of vending machines sells: drinks, ramen, umbrellas and socks, tuna, ice cream or spare parts. */
+export type VendingKind = 'cold' | 'hot' | 'rain' | 'cats' | 'ice' | 'parts';
+
+export interface VendingSpot {
+  x: number;
+  z: number;
+  rotY: number;
+  tint: NeonKey;
+  kind: VendingKind;
+}
+
+/** What stands on either side of each venue. */
+const VENUE_MACHINES: Record<LandmarkId, readonly [VendingKind, VendingKind]> = {
+  shop: ['cats', 'hot'],
+  arcade: ['cold', 'ice'],
+  noodle: ['hot', 'rain'],
+  club: ['parts', 'cold'],
+  apartment: ['ice', 'cats'],
+  hacker: ['rain', 'parts'],
+};
+
 export interface CityLayout {
   pitch: number;
   extent: number;
@@ -107,9 +122,16 @@ export interface CityLayout {
   landmarks: LandmarkPlacement[];
   colliders: Box[];
   lamps: { x: number; z: number; rotY: number }[];
-  vending: { x: number; z: number; rotY: number; tint: NeonKey }[];
-  billboards: Billboard[];
-  banners: Banner[];
+  vending: VendingSpot[];
+  /** Little shops along the ground floors, and the signs on the walls above them. */
+  shops: ShopPlace[];
+  signs: SignPlace[];
+  /** What the shopkeepers put out on the pavement, and where the street cats sit. */
+  clutter: Thing[];
+  strays: Perch[];
+  /** The strips beside the venues, and who moved in there. */
+  yards: Yard[];
+  gates: Gate[];
   props: Prop[];
   cables: Cable[];
   /** Steaming manholes in the roads. */
@@ -124,10 +146,10 @@ export interface CityLayout {
   bounds: Box;
 }
 
-export const BILLBOARD_VARIANTS = 8;
-export const BANNER_VARIANTS = 8;
 /** Inset of the pedestrian walking loop from the block edge (metres). */
-export const WALK_INSET = CITY.sidewalk * 0.62;
+export const WALK_INSET = CITY.sidewalk * 0.6;
+/** How far people stray from that line, so that they don't walk in single file. */
+export const WALK_SPREAD = 0.35;
 /** Signal poles stand this far inside each block corner. */
 export const SIGNAL_INSET = 0.7;
 /** Sidewalks (every block, including the plaza) are raised kerb-high above the road. */
@@ -175,8 +197,12 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
     colliders: [],
     lamps: [],
     vending: [],
-    billboards: [],
-    banners: [],
+    shops: [],
+    signs: [],
+    clutter: [],
+    strays: [],
+    yards: [],
+    gates: [],
     props: [],
     cables: [],
     vents: [],
@@ -229,14 +255,20 @@ export function generateCity(seed: number = CITY.seed): CityLayout {
 
   for (const t of layout.towers) {
     if (t.backdrop || t.y0 > 0) continue;
-    layout.colliders.push({ minX: t.x - t.w / 2, minZ: t.z - t.d / 2, maxX: t.x + t.w / 2, maxZ: t.z + t.d / 2, maxY: t.h });
+    layout.colliders.push({ minX: t.x - t.w / 2, minZ: t.z - t.d / 2, maxX: t.x + t.w / 2, maxZ: t.z + t.d / 2 });
   }
   placeSignalPoles(layout);
+  placeGates(layout);
   placeStreetProps(layout, rng);
-  placeBillboards(layout, rng);
-  placeBanners(layout, rng);
   placeCables(layout, rng);
   placeVents(layout, rng);
+  // These draw their own lots: a new shop in the catalogue leaves the rest of the city as it is.
+  layout.shops = placeShops(layout, seed + 1);
+  layout.signs = placeSigns(layout, seed + 2);
+  layout.clutter = placeClutter(layout, seed + 3);
+  layout.yards = placeYards(layout.landmarks);
+  layout.colliders.push(...layout.clutter.flatMap(t => t.solid ?? []), ...layout.yards.flatMap(yardSolids));
+  layout.strays = placeStrays(layout, seed + 4);
   return layout;
 }
 
@@ -249,18 +281,18 @@ function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
   // The pond is round: three boxes come close enough.
   for (const a of [1, 2, 3]) {
     const [rx, rz] = [Math.cos((a * Math.PI) / 8) * 3.7, Math.sin((a * Math.PI) / 8) * 3.7];
-    layout.colliders.push({ minX: cx - rx, minZ: cz - rz, maxX: cx + rx, maxZ: cz + rz, maxY: 1.2 });
+    layout.colliders.push({ minX: cx - rx, minZ: cz - rz, maxX: cx + rx, maxZ: cz + rz });
   }
   layout.spawn = { x: cx, z: cz + 7, yaw: 0 };
   // Vending machines on the four plaza corners, facing inward.
   const inset = 6;
-  for (const [x, z] of [
-    [block.minX + inset, block.minZ + inset],
-    [block.maxX - inset, block.minZ + inset],
-    [block.minX + inset, block.maxZ - inset],
-    [block.maxX - inset, block.maxZ - inset],
+  for (const [x, z, kind] of [
+    [block.minX + inset, block.minZ + inset, 'cats'],
+    [block.maxX - inset, block.minZ + inset, 'rain'],
+    [block.minX + inset, block.maxZ - inset, 'cold'],
+    [block.maxX - inset, block.maxZ - inset, 'hot'],
   ] as const) {
-    addVending(layout, x, z, yawFor({ x: Math.sign(cx - x), z: 0 }), rng.pick(NEON_KEYS));
+    addVending(layout, { x, z, rotY: yawFor({ x: 0, z: Math.sign(cz - z) }), tint: rng.pick(NEON_KEYS), kind });
   }
   // Benches on a ring, all facing the pond.
   for (let k = 0; k < 8; k++) {
@@ -273,7 +305,7 @@ function buildPlaza(layout: CityLayout, block: Box, rng: Rng): void {
 }
 
 /** Puts the landmark on the requested face and returns the remaining lot area behind it. */
-function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rng, block: number): Box {
+function placeLandmark(layout: CityLayout, def: Landmark, inner: Box, rng: Rng, block: number): Box {
   const front = FACE_NORMAL[def.face];
   const depth = 14;
   const width = 20;
@@ -302,8 +334,9 @@ function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rn
 
   // Vending machines flank the entrance on the open sidewalk strips.
   const side = { x: -front.z, z: front.x };
-  for (const s of [-1, 1]) {
-    addVending(layout, faceX + side.x * s * (width / 2 + 2) - front.x * 1.2, faceZ + side.z * s * (width / 2 + 2) - front.z * 1.2, yawFor(front), def.color);
+  for (const [i, kind] of VENUE_MACHINES[def.id].entries()) {
+    const along = (i ? 1 : -1) * (width / 2 + 2);
+    addVending(layout, { x: faceX + side.x * along - front.x * 1.2, z: faceZ + side.z * along - front.z * 1.2, rotY: yawFor(front), tint: def.color, kind });
   }
 
   // Remaining lot area = inner minus the landmark band and a 1m alley.
@@ -315,18 +348,17 @@ function placeLandmark(layout: CityLayout, def: LandmarkDef, inner: Box, rng: Rn
 }
 
 /** Collider for part of a thing that faces along an axis: x0..x1 and z0..z1 in its own frame, where the road is at −z. */
-function solid(layout: CityLayout, at: { x: number; z: number; rotY: number }, x0: number, x1: number, z0: number, z1: number, maxY: number): void {
+function solid(layout: CityLayout, at: { x: number; z: number; rotY: number }, x0: number, x1: number, z0: number, z1: number): void {
   const c = Math.round(Math.cos(at.rotY));
   const s = Math.round(Math.sin(at.rotY));
   const xs = [x0 * c + z0 * s, x1 * c + z1 * s];
   const zs = [z0 * c - x0 * s, z1 * c - x1 * s];
-  layout.colliders.push({ minX: at.x + Math.min(...xs), minZ: at.z + Math.min(...zs), maxX: at.x + Math.max(...xs), maxZ: at.z + Math.max(...zs), maxY });
+  layout.colliders.push({ minX: at.x + Math.min(...xs), minZ: at.z + Math.min(...zs), maxX: at.x + Math.max(...xs), maxZ: at.z + Math.max(...zs) });
 }
 
-function addVending(layout: CityLayout, x: number, z: number, rotY: number, tint: NeonKey): void {
-  const v = { x, z, rotY, tint };
+function addVending(layout: CityLayout, v: VendingSpot): void {
   layout.vending.push(v);
-  solid(layout, v, -1.2, 1.2, -0.37, 0.37, 2);
+  solid(layout, v, -1.2, 1.2, -0.37, 0.37);
 }
 
 /** A facade "faces the road" when it sits on the block's outer building line. */
@@ -385,7 +417,7 @@ function placeLamps(layout: CityLayout, block: Box): void {
   }
   for (const l of lamps) {
     layout.lamps.push(l);
-    layout.colliders.push({ minX: l.x - 0.15, minZ: l.z - 0.15, maxX: l.x + 0.15, maxZ: l.z + 0.15, maxY: 6 });
+    layout.colliders.push({ minX: l.x - 0.15, minZ: l.z - 0.15, maxX: l.x + 0.15, maxZ: l.z + 0.15 });
   }
 }
 
@@ -398,7 +430,32 @@ function placeSignalPoles(layout: CityLayout): void {
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
       const x = c.x + sx * half;
       const z = c.z + sz * half;
-      layout.colliders.push({ minX: x - 0.15, minZ: z - 0.15, maxX: x + 0.15, maxZ: z + 0.15, maxY: 5 });
+      layout.colliders.push({ minX: x - 0.15, minZ: z - 0.15, maxX: x + 0.15, maxZ: z + 0.15 });
+    }
+  }
+}
+
+/** How far a gate's posts stand from the middle of the road. */
+export const GATE_POST = CITY.roadWidth / 2 + 0.5;
+/** Gates stand this far into the block, behind the crosswalk. */
+const GATE_INSET = 4.4;
+
+/** One gate over each of four streets that leave the plaza, turning around it like a pinwheel. */
+function placeGates(layout: CityLayout): void {
+  const near = layout.pitch / 2;
+  const past = near + CITY.roadWidth / 2 + GATE_INSET;
+  const streets: readonly (readonly [GateId, number, number, number])[] = [
+    ['neon', near, -past, 0],
+    ['cat', past, near, Math.PI / 2],
+    ['rain', -near, past, 0],
+    ['star', -past, -near, Math.PI / 2],
+  ];
+  for (const [id, dx, dz, rotY] of streets) {
+    const [x, z] = [layout.plaza.x + dx, layout.plaza.z + dz];
+    layout.gates.push({ id, x, z, rotY });
+    for (const s of [-1, 1]) {
+      const [px, pz] = rotY ? [x, z + s * GATE_POST] : [x + s * GATE_POST, z];
+      layout.colliders.push({ minX: px - 0.24, minZ: pz - 0.24, maxX: px + 0.24, maxZ: pz + 0.24 });
     }
   }
 }
@@ -407,12 +464,12 @@ function addProp(layout: CityLayout, p: Prop): void {
   layout.props.push(p);
   if (p.kind === 'shelter') {
     // Only the seat with the glass behind it, and the advertisement: the rest is for standing in.
-    solid(layout, p, -1.8, 1.8, 0.12, 0.54, 2.5);
-    solid(layout, p, -1.86, -1.7, -0.5, 0.54, 2.5);
+    solid(layout, p, -1.8, 1.8, 0.12, 0.54);
+    solid(layout, p, -1.86, -1.7, -0.5, 0.54);
     return;
   }
   const r = PROP_RADIUS[p.kind];
-  layout.colliders.push({ minX: p.x - r, minZ: p.z - r, maxX: p.x + r, maxZ: p.z + r, maxY: 1 });
+  layout.colliders.push({ minX: p.x - r, minZ: p.z - r, maxX: p.x + r, maxZ: p.z + r });
 }
 
 const PROP_RADIUS: Record<Exclude<Prop['kind'], 'shelter'>, number> = { hydrant: 0.25, bin: 0.35, bench: 0.6 };
@@ -430,6 +487,7 @@ function placeStreetProps(layout: CityLayout, rng: Rng): void {
     ...layout.lamps.map(l => ({ x: l.x, z: l.z, r: LAMP_ROOM })),
     ...layout.landmarks.map(l => ({ x: l.door.x, z: l.door.z, r: 5 })),
     ...layout.vending.map(v => ({ x: v.x, z: v.z, r: 1.6 })),
+    ...layout.gates.flatMap(g => [-1, 1].map(s => ({ x: g.x + (g.rotY ? 0 : s * GATE_POST), z: g.z + (g.rotY ? s * GATE_POST : 0), r: 0.8 }))),
   ];
   const free = (x: number, z: number, r: number): boolean => taken.every(t => Math.hypot(t.x - x, t.z - z) > t.r + r);
   const claim = (p: Prop, r: number): void => {
@@ -479,57 +537,9 @@ function placeStreetProps(layout: CityLayout, rng: Rng): void {
   }
 }
 
-// ── Facade signage ─────────────────────────────────────────────────────
-
-const FACES: { bit: number; x: number; z: number }[] = [
-  { bit: FACE.px, x: 1, z: 0 },
-  { bit: FACE.nx, x: -1, z: 0 },
-  { bit: FACE.pz, x: 0, z: 1 },
-  { bit: FACE.nz, x: 0, z: -1 },
-];
+// ── Overhead ───────────────────────────────────────────────────────────
 
 const isLandmarkTower = (layout: CityLayout, t: Tower): boolean => layout.landmarks.some(l => l.x === t.x && l.z === t.z);
-
-function placeBillboards(layout: CityLayout, rng: Rng): void {
-  const lim = layout.extent / 2 + layout.pitch * 1.5;
-  for (const t of layout.towers) {
-    if (t.y0 > 0 || t.h < 18 || !t.roadFaces || Math.abs(t.x) > lim || Math.abs(t.z) > lim) continue;
-    if (isLandmarkTower(layout, t) || !rng.chance(0.5)) continue;
-    const f = rng.pick(FACES.filter(f => t.roadFaces & f.bit));
-    const faceW = f.x !== 0 ? t.d : t.w;
-    const w = Math.min(faceW - 1, rng.range(5, 9));
-    if (w < 3) continue;
-    const h = w * rng.range(0.4, 0.6);
-    const y = rng.range(8, Math.min(t.h - h / 2 - 1, 30));
-    layout.billboards.push({
-      x: t.x + f.x * (t.w / 2 + 0.12),
-      y,
-      z: t.z + f.z * (t.d / 2 + 0.12),
-      // PlaneGeometry faces +z, so rotate +z onto the face normal.
-      rotY: Math.atan2(f.x, f.z),
-      w,
-      h,
-      variant: rng.int(0, BILLBOARD_VARIANTS - 1),
-    });
-  }
-}
-
-function placeBanners(layout: CityLayout, rng: Rng): void {
-  const lim = layout.extent / 2;
-  for (const t of layout.towers) {
-    if (t.backdrop || t.y0 > 0 || t.h < 16 || !t.roadFaces || !rng.chance(0.4)) continue;
-    if (isLandmarkTower(layout, t) || Math.abs(t.x) > lim || Math.abs(t.z) > lim) continue;
-    const f = rng.pick(FACES.filter(f => t.roadFaces & f.bit));
-    const side = rng.chance(0.5) ? 1 : -1;
-    const h = rng.range(5, 8);
-    // Blade sits on a street facade near a corner, sticking straight out over the sidewalk.
-    const x = f.x !== 0 ? t.x + f.x * (t.w / 2 + 0.75) : t.x + side * (t.w / 2 - 0.6);
-    const z = f.z !== 0 ? t.z + f.z * (t.d / 2 + 0.75) : t.z + side * (t.d / 2 - 0.6);
-    const yMax = Math.min(16, t.h - 1) - h / 2;
-    const y = Math.max(3.4 + h / 2, rng.range(4.5 + h / 2, yMax));
-    layout.banners.push({ x, y, z, rotY: f.x !== 0 ? 0 : Math.PI / 2, h, variant: rng.int(0, BANNER_VARIANTS - 1) });
-  }
-}
 
 /**
  * Overhead cables strung across a street between two facades that face each
@@ -557,6 +567,8 @@ function placeCables(layout: CityLayout, rng: Rng): void {
       const along = rng.range(lo, hi);
       const y1 = rng.range(7, Math.min(top, 16));
       const y2 = Math.min(top, Math.max(6.5, y1 + rng.range(-1.5, 1.5)));
+      const [cx, cz] = pairX ? [(faceA + faceB) / 2, along] : [along, (faceA + faceB) / 2];
+      if (layout.gates.some(g => Math.hypot(g.x - cx, g.z - cz) < 5)) continue;
       layout.cables.push(
         pairX
           ? { ax: faceA, ay: y1, az: along, bx: faceB, by: y2, bz: along, sag: rng.range(0.8, 2), lanterns: rng.chance(0.35), tint: rng.pick(NEON_KEYS) }
@@ -575,7 +587,7 @@ function placeVents(layout: CityLayout, rng: Rng): void {
       const nearCross = (v: number): boolean => layout.roadLines.some(o => Math.abs(o - v) < 12);
       for (let guard = 0; guard < 10 && nearCross(t); guard++) t = rng.range(-lim, lim);
       if (nearCross(t)) continue;
-      const lane = rng.chance(0.5) ? 3 : -3;
+      const lane = (rng.chance(0.5) ? 1 : -1) * (CITY.roadWidth / 4);
       layout.vents.push(rng.chance(0.5) ? { x: line + lane, z: t } : { x: t, z: line + lane });
     }
   }
