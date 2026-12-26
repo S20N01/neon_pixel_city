@@ -1,6 +1,7 @@
-/** Two small animated materials: steam and the plasma on old screens. */
+/** Small animated materials: steam, a beam of light, and the plasma on old screens. */
 import * as THREE from 'three';
-import { HASH, LOOK } from './glsl';
+import { CUTAWAY, CUTAWAY_UNIFORMS, cutaway } from './cutaway';
+import { BAYER, HASH, LOOK } from './glsl';
 
 /** Rising steam as ragged pixel puffs (soft ones in HD-2D); all animation on the GPU. `rise` is how high they get, in metres, and `size` scales the puffs. */
 export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial {
@@ -51,6 +52,67 @@ export function createSteamMaterial(rise = 4.5, size = 1): THREE.ShaderMaterial 
         gl_FragColor = vec4(uColor, a);
       }`,
   });
+}
+
+export interface BeamOptions {
+  /** Of the cylinder that wears it, in metres. */
+  height: number;
+  /** Pixels around it. */
+  columns?: number;
+  /** Brightness of the light, compared to the motes in it. */
+  strength?: number;
+  /** Share of the height in which it comes up. 0 for a beam with something under it. */
+  foot?: number;
+}
+
+/** A beam that rises from the ground, for an open cylinder: brightest at the bottom, with motes of light going up in it. */
+export function createBeamMaterial(time: { value: number }, color: THREE.Color, { height, columns = 128, strength = 1, foot = 0 }: BeamOptions): THREE.ShaderMaterial & { uniforms: { uShow: THREE.IUniform<number> } } {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: time, uColor: { value: color }, uShow: { value: 1 }, ...LOOK, ...CUTAWAY },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      varying vec2 vAt;
+      varying float vFacing;
+      varying float vFar;
+      void main() {
+        vAt = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vFacing = abs(normalize(normalMatrix * normal).z);
+        vFar = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uBands;
+      uniform float uShow;
+      uniform vec3 uColor;
+      ${CUTAWAY_UNIFORMS}
+      varying vec3 vWorld;
+      varying vec2 vAt;
+      varying float vFacing;
+      varying float vFar;
+      ${HASH}
+      ${BAYER}
+      void main() {
+        ${cutaway('prop')}
+        vec2 cell = floor(vec2(vAt.x * ${columns.toFixed(1)}, vAt.y * ${(height * 8).toFixed(1)}));
+        float a = pow(vFacing, 2.0) * (1.0 - vAt.y) * ${(0.16 * strength).toFixed(3)};
+        a = mix(a, floor(a * 24.0 + bayer4(floor(gl_FragCoord.xy))) / 24.0, uBands);
+        // Motes: each column of the beam carries its own, at its own pace.
+        float column = h21(vec2(cell.x, 3.0));
+        float row = floor(cell.y - uTime * (4.0 + 10.0 * column));
+        a += step(0.986, h21(vec2(cell.x, row))) * (1.0 - vAt.y) * 0.9 * vFacing;
+        a *= clamp(1.0 - (vFar - 60.0) / 90.0, 0.0, 1.0) * uShow;
+        ${foot ? `a *= smoothstep(0.0, ${foot.toFixed(3)}, vAt.y);` : ''}
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }`,
+  }) as THREE.ShaderMaterial & { uniforms: { uShow: THREE.IUniform<number> } };
 }
 
 /** Animated plasma for arcade screens, monitors and holograms. */

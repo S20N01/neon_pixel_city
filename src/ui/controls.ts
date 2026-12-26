@@ -10,7 +10,7 @@ export interface Controls {
 
 const KEYS: Controls = {
   hint: 'WASD WALK · DRAG LOOK · E INTERACT',
-  intro: 'WASD MOVE · DRAG LOOK · E INTERACT · ESC OPTIONS',
+  intro: 'WASD MOVE · DRAG LOOK · E INTERACT · N MAP · ESC OPTIONS',
   list: [
     ['WASD / ARROWS', 'WALK'],
     ['SHIFT', 'RUN'],
@@ -18,6 +18,7 @@ const KEYS: Controls = {
     ['DRAG / Q C', 'LOOK AROUND'],
     ['WHEEL', 'ZOOM'],
     ['E / ENTER', 'GO IN, INTERACT'],
+    ['N', 'CITY MAP'],
     ['R / M', 'RAIN, SOUND'],
     ['P / V', 'PIXELS, ART STYLE'],
     ['ESC / O', 'OPTIONS'],
@@ -26,7 +27,7 @@ const KEYS: Controls = {
 
 const THUMBS: Controls = {
   hint: 'LEFT THUMB WALKS · RIGHT THUMB LOOKS',
-  intro: 'LEFT THUMB WALKS · RIGHT THUMB LOOKS · E INTERACTS',
+  intro: 'LEFT THUMB WALKS · RIGHT THUMB LOOKS · E INTERACTS · TAP THE RADAR FOR THE MAP',
   list: [
     ['LEFT THUMB', 'WALK'],
     ['PUSHED FAR', 'RUN'],
@@ -34,6 +35,7 @@ const THUMBS: Controls = {
     ['TWO FINGERS', 'ZOOM'],
     ['↑', 'JUMP'],
     ['E', 'GO IN, INTERACT'],
+    ['TAP THE RADAR', 'CITY MAP'],
   ],
 };
 

@@ -6,7 +6,7 @@
 
 [![The camera circles a glowing koi pond on a rainy plaza, with neon signs all around](docs/images/hero.webp)](https://neon-pixel-city.vercel.app)
 
-A small neon city in the rain that runs in your browser. You are a courier, it is night, and six places are still open. The buildings, people, cars, signs and music are all made in code.
+A small neon city in the rain that runs in your browser. You are a courier, it is night, six places are still open, and twelve parcels have to get across town. The buildings, people, cars, signs and music are all made in code.
 
 - [Play it](https://neon-pixel-city.vercel.app)
 - [Look at the 3D models](https://neon-pixel-city.vercel.app/models/) and download them
@@ -92,6 +92,7 @@ Then open the address it prints, usually `http://localhost:5173`. The model page
 | --- | --- |
 | [`src`](src) | the game, and the page that shows the models |
 | [`models`](models) | the 3D models as `.glb` files |
+| [`public`](public) | the icon in the browser tab, the picture for shared links |
 | [`docs`](docs) | how it works, the problems, the model guide |
 | [`prompt.md`](prompt.md) | the master prompt |
 | [`tools`](tools) | writes the models from the code |
@@ -106,11 +107,12 @@ Then open the address it prints, usually `http://localhost:5173`. The model page
 | Drag the mouse, or Q and C | look around |
 | Mouse wheel | zoom |
 | E or Enter | go inside, use things |
+| N, or click the radar | open the map of the whole city |
 | O or Esc | options |
 | R, M, P, H | rain, sound, pixel size, help |
 | V | switch to the older HD-2D look and back |
 
-On a touch screen, drag on the left half to walk and on the right half to look.
+On a touch screen, drag on the left half to walk and on the right half to look. Tap the radar for the map.
 
 ![Six rooms: noodle bar, arcade, club, hacker den, corner shop, flat](docs/images/rooms.webp)
 

@@ -41,9 +41,10 @@ export const apartment: Room = {
       h.toast('YOU DOZE OFF. THE RAIN KEEPS TIME.');
     }, 1.5);
     k.interact(-0.6, -3.4, 'LOOK OUTSIDE', () => h.toast('THE CITY BLINKS BACK AT YOU.'), 1.5);
+    let messages = 0;
     k.interact(3.6, -2.6, 'CHECK YOUR MESSAGES', () => {
       h.sfx('blip');
-      h.toast(['MOM: ARE YOU EATING PROPERLY?', 'DISPATCH: 3 NEW DELIVERIES. NO RUSH. (RUSH.)', 'UNKNOWN: NICE UMBRELLA.', 'MOTH: GUEST LIST TONIGHT. BRING THE CAT.'][Math.floor(Math.random() * 4)]!);
+      h.toast([`${h.news()} · NO RUSH. (RUSH.)`, 'MOM: ARE YOU EATING PROPERLY?', 'UNKNOWN: NICE UMBRELLA.', 'MOTH: GUEST LIST TONIGHT. BRING THE CAT.'][messages++ % 4]!);
     }, 1.4);
     k.interact(4.2, 1.1, 'PUT THE KETTLE ON', () => h.toast('FOUR MINUTES OF PEACE.'), 1.2);
   },

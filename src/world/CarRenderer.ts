@@ -11,7 +11,8 @@ import { createLightPoolMaterial, createShadowMaterial } from '../render/wetGrou
 import type { Car, RoadTraffic } from '../sim/roadTraffic';
 import { buildCarModel, type CarKind } from './carModels';
 
-const PAINT = [0xe4e0f0, 0x3a4274, 0xc84a3e, 0x2f7f96, 0xf2b92e, 0x6f48a0, 0x2a2a3a, 0x8f9ab0];
+/** By a car's `paint`. */
+export const PAINT = [0xe4e0f0, 0x3a4274, 0xc84a3e, 0x2f7f96, 0xf2b92e, 0x6f48a0, 0x2a2a3a, 0x8f9ab0];
 /** Vans come in white, taxis in yellow, and anything long is a truck. */
 const kindOf = (car: Car): CarKind => (car.len > 5 ? 'truck' : car.paint === 0 ? 'van' : car.paint === 4 ? 'taxi' : 'sedan');
 

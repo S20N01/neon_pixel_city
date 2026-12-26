@@ -74,7 +74,7 @@ export class CourierModel {
     motion.update(dt, s);
     this.apply(s);
     if (motion.steps !== steps) this.outfit.bone[motion.steps % 2 ? 'ankle_L' : 'ankle_R'].getWorldPosition(this.foot);
-    if (this.face.update(dt, motion.mood, motion.glance)) this.repaint(this.outfit.faces.leds, this.face.picture);
+    if (this.face.update(dt, motion.mood, motion.glance, motion.way)) this.repaint(this.outfit.faces.leds, this.face.picture);
     if (motion.pose.shut !== this.shut) {
       this.shut = motion.pose.shut;
       this.repaint(this.outfit.faces.open, this.shut ? this.outfit.faces.shut : this.outfit.faces.open);

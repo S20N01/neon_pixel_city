@@ -6,6 +6,8 @@ export interface InteriorHooks {
   toast(text: string): void;
   sfx(kind: 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop'): void;
   skipTime(hours: number): void;
+  /** What dispatch has to say about the parcels. */
+  news(): string;
 }
 
 export interface Room {

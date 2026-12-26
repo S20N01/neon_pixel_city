@@ -51,15 +51,18 @@ export interface CourierState {
   umbrella: number;
   /** Something in reach that can be used: the courier looks at it. */
   gaze: { readonly x: number; readonly y: number; readonly z: number } | null;
+  /** Where the parcel in the box has to go. */
+  goal: { readonly x: number; readonly z: number } | null;
 }
 
-export const standing: Readonly<CourierState> = { x: 0, z: 0, floor: 0, jump: 0, yaw: 0, speed: 0, grounded: true, umbrella: 0, gaze: null };
+export const standing: Readonly<CourierState> = { x: 0, z: 0, floor: 0, jump: 0, yaw: 0, speed: 0, grounded: true, umbrella: 0, gaze: null, goal: null };
 
 /** What the courier does because something happened. */
-export type Reaction = 'hello' | 'pet' | 'cheer';
+export type Reaction = 'hello' | 'pet' | 'take' | 'cheer';
 const REACTIONS: Record<Reaction, { seconds: number; mood: Mood }> = {
   hello: { seconds: 4.6, mood: 'hello' },
   pet: { seconds: 2.2, mood: 'love' },
+  take: { seconds: 1.3, mood: 'wow' },
   cheer: { seconds: 2.4, mood: 'wow' },
 };
 
@@ -174,6 +177,8 @@ export class Motion {
   mood: Mood = 'calm';
   /** −1..1: the eyes on the box look into a turn. */
   glance = 0;
+  /** Where the goal is: 0 is straight ahead, and it turns clockwise. */
+  way = 0;
 
   private readonly rng = new Rng(9);
   private phase = 0;
@@ -270,7 +275,7 @@ export class Motion {
 
     if (s.grounded && !this.wasGrounded) this.crouch.speed += clamp(-this.rise, 0, 7) * 0.3;
     this.wasGrounded = s.grounded;
-    const drop = this.crouch.step(this.petting * 0.2, dt);
+    const drop = this.crouch.step(this.bending * 0.2, dt);
     // Running, the body is lowest over the standing foot and highest between two steps.
     const sn = Math.sin(this.phase);
     const cs = Math.cos(this.phase);
@@ -313,7 +318,7 @@ export class Motion {
     p.hipRoll = clamp(turning * s.speed * 0.012, -0.2, 0.2) + p.sway * 1.6 + 0.05 * Math.cos(this.phase) * move;
     // Leans into the run, more when speeding up, and back when braking.
     const lean = lerp(0.1, 0.3, run) * move + clamp(this.drive.value * 0.011, -0.24, 0.2);
-    p.lean = -lerp(lean, lerp(0.06, 0.2, this.falling), air) - 0.42 * this.petting + 0.012 * p.breath * (1 - move);
+    p.lean = -lerp(lean, lerp(0.06, 0.2, this.falling), air) - 0.42 * this.bending + 0.012 * p.breath * (1 - move);
     p.twist = 0.3 * swing + 0.25 * this.headYaw.value * (1 - move);
   }
 
@@ -332,8 +337,8 @@ export class Motion {
     });
     const [left, right] = p.arms;
     const during = (from: number, to: number): number => smooth(this.reacted, from, from + 0.25) * (1 - smooth(this.reacted, to, to + 0.4));
-    if (this.petting > 0) {
-      const k = this.petting;
+    if (this.bending > 0) {
+      const k = this.bending;
       left.swing = lerp(left.swing, 1.35 + 0.14 * Math.sin(this.time * 10), k);
       left.out = lerp(left.out, -0.12, k);
       left.elbow = lerp(left.elbow, 0.25, k);
@@ -413,9 +418,10 @@ export class Motion {
 
   // ── Mood ──────────────────────────────────────────────────────────────
 
-  /** 0..1: bent down to a cat. */
-  private get petting(): number {
-    return this.reaction === 'pet' ? smooth(this.reacted, 0, 0.3) * (1 - smooth(this.reacted, 1.6, 2.1)) : 0;
+  /** 0..1: bent down to a cat, or for a parcel. */
+  private get bending(): number {
+    const until = this.reaction === 'pet' ? 1.6 : 0.4;
+    return this.reaction === 'pet' || this.reaction === 'take' ? smooth(this.reacted, 0, 0.3) * (1 - smooth(this.reacted, until, until + 0.5)) : 0;
   }
 
   /** What the courier does when nobody tells it to. */
@@ -448,15 +454,17 @@ export class Motion {
   private feel(dt: number, s: Readonly<CourierState>, turning: number): void {
     this.nextBlink -= dt;
     if (this.nextBlink < -0.13) this.nextBlink = this.rng.range(1.5, 5);
-    this.pose.shut = this.nextBlink < 0 || this.petting > 0.4;
+    this.pose.shut = this.nextBlink < 0 || (this.reaction === 'pet' && this.bending > 0.4);
     this.glance = Math.abs(turning) > 0.6 ? Math.sign(-turning) : this.idle > 1 ? -this.look.yaw * 1.4 : 0;
     const { seen } = this;
     const same = s.gaze?.x === seen.x && s.gaze.z === seen.z;
     seen.seconds = same ? seen.seconds + dt : 0;
     seen.x = s.gaze?.x ?? NaN;
     seen.z = s.gaze?.z ?? NaN;
+    if (s.goal) this.way = wrap(this.pose.yaw - Math.atan2(s.x - s.goal.x, s.z - s.goal.z));
     this.mood = this.reaction ? REACTIONS[this.reaction].mood
       : s.gaze && seen.seconds < NEWS ? 'hint'
+      : s.goal ? 'way'
       : this.run > 0.45 && this.move > 0.5 ? 'dash'
       : this.idle > 25 ? 'sleepy'
       : 'calm';

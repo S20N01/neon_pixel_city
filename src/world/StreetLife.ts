@@ -43,6 +43,23 @@ interface Idler {
 }
 const CAR_HALF_WIDTH = 0.98;
 
+/** Somebody who waits for a parcel. */
+export interface Customer {
+  x: number;
+  z: number;
+  /** Turns toward the courier when they come close. */
+  yaw: number;
+  /** Row of the sprite sheets. */
+  row: number;
+  umbrella: number;
+  /** The courier is on the way, or has been here: seconds since the parcel changed hands. */
+  glad: number | null;
+}
+/** Customers notice the courier from this far away, in metres. */
+const EXPECTING = 11;
+/** Seconds of joy over a parcel. */
+export const JOY = 2.8;
+
 export class StreetLife {
   readonly group = new THREE.Group();
   readonly signals: SignalNetwork;
@@ -56,6 +73,10 @@ export class StreetLife {
   /** Per-walker umbrella colour row, or -1 for people who brave the rain. */
   private readonly umbrellaRow: Int8Array;
   private readonly idlers: Idler[] = [];
+  /** Whoever gets the parcel, or got the last one. */
+  customer: Customer | null = null;
+  /** Where a parcel stands. Nobody walks through it. */
+  parcel: { readonly x: number; readonly z: number } | null = null;
   private density = 1;
   private time = 0;
 
@@ -70,10 +91,11 @@ export class StreetLife {
     this.fillShelters();
     this.fillYards();
 
-    const n = this.peds.walkers.length;
+    // Everybody, and one customer.
+    const n = this.peds.walkers.length + this.idlers.length + 1;
     this.people = new SpriteBatch({
       atlas: characters,
-      capacity: n + this.idlers.length,
+      capacity: n,
       width: FRAME_W / SPRITE_PX_PER_M,
       height: FRAME_H / SPRITE_PX_PER_M,
       frames: FRAMES,
@@ -84,7 +106,7 @@ export class StreetLife {
     });
     this.umbrellas = new SpriteBatch({
       atlas: umbrellas,
-      capacity: n + this.idlers.length,
+      capacity: n,
       width: UMBRELLA_W / SPRITE_PX_PER_M,
       height: UMBRELLA_H / SPRITE_PX_PER_M,
       frames: 1,
@@ -143,7 +165,24 @@ export class StreetLife {
 
     this.cars.update(dt);
     this.lights.update(dt);
+    if (this.customer) this.expect(this.customer, player, dt);
     this.drawPeople(rain);
+  }
+
+  /** The customer looks at the courier who comes with the parcel. */
+  private expect(c: Customer, player: THREE.Vector3, dt: number): void {
+    const [dx, dz] = [player.x - c.x, player.z - c.z];
+    if (Math.hypot(dx, dz) < EXPECTING) {
+      const turn = Math.atan2(-dx, -dz) - c.yaw;
+      c.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
+    }
+    if (c.glad !== null) c.glad += dt;
+  }
+
+  /** How high the customer hops right now: for joy, in metres. */
+  get hop(): number {
+    const glad = this.customer?.glad ?? null;
+    return glad === null || glad > JOY ? 0 : 0.34 * Math.abs(Math.sin(glad * 7.5)) * (1 - glad / JOY);
   }
 
   private drawPeople(rain: number): void {
@@ -178,6 +217,12 @@ export class StreetLife {
       this.people.set(count++, w.x, y, w.z, yaw, w.row, frame);
       if (open && w.umbrella >= 0) this.umbrellas.set(brollies++, w.x, y, w.z, 0, w.umbrella, 0, 1, 1.3);
     }
+    const c = this.customer;
+    if (c) {
+      const y = groundHeight(this.layout, c.x, c.z);
+      this.people.set(count++, c.x, y, c.z, c.yaw, c.row, 1, 1, this.hop);
+      if (open) this.umbrellas.set(brollies++, c.x, y, c.z, 0, c.umbrella, 0, 1, 1.3 + this.hop);
+    }
     this.people.commit(count);
     this.umbrellas.commit(brollies);
   }
@@ -198,6 +243,8 @@ export class StreetLife {
   resolve(p: THREE.Vector3, r: number): void {
     for (const w of this.peds.walkers) if (w.mode !== 'inside') StreetLife.sidestep(p, r, w);
     for (const w of this.idlers) if (w.seed <= this.density) StreetLife.sidestep(p, r, w);
+    if (this.customer) StreetLife.sidestep(p, r, this.customer);
+    if (this.parcel) StreetLife.sidestep(p, r, this.parcel);
     if (groundHeight(this.layout, p.x, p.z) !== 0) return;
     for (const car of this.traffic.cars) {
       const pose = this.traffic.pose(car);

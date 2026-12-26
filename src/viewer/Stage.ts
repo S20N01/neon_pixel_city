@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { NEON, NEON_KEYS } from '../config';
 import { FramePacer } from '../core/FramePacer';
 import { Rng } from '../core/rng';
+import { isShortcut } from '../core/shortcut';
 import { paint } from '../render/brushes';
 import { pictureTexture } from '../render/pictureTexture';
 import { darker, lighter, mixHex } from '../render/picture';
@@ -284,7 +285,7 @@ export class Stage {
     }, { passive: false });
     canvas.addEventListener('keydown', e => {
       const act = { ArrowLeft: () => (this.yaw -= 0.15), ArrowRight: () => (this.yaw += 0.15), ArrowUp: () => tiltBy(0.08), ArrowDown: () => tiltBy(-0.08), '+': () => zoomBy(1.15), '=': () => zoomBy(1.15), '-': () => zoomBy(1 / 1.15) }[e.key];
-      if (!act) return;
+      if (!act || isShortcut(e)) return;
       e.preventDefault();
       this.spin = 0;
       act();

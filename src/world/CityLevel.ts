@@ -17,6 +17,7 @@ import { puddleTexture } from '../render/puddles';
 import { buildCityLimit } from './cityLimit';
 import { buildClutter } from './clutter';
 import { generateCity, groundHeight, type CityLayout } from './cityLayout';
+import { DeliveryView } from './DeliveryView';
 import { buildFacadeDetail } from './FacadeDetail';
 import { generateFacadeDetail } from './facadeLayout';
 import { buildGates } from './gates';
@@ -68,6 +69,7 @@ export class CityLevel implements Level {
   /** The street as the wet ground reflects it. */
   readonly mirror = new StreetMirror();
   readonly street: StreetLife;
+  readonly delivery: DeliveryView;
   /** Where each venue's door is, for the compass and the radar. */
   readonly landmarkDoors: ReadonlyMap<LandmarkId, { id: LandmarkId; x: number; z: number; color: number; name: string }>;
 
@@ -128,6 +130,7 @@ export class CityLevel implements Level {
     addPastimes(stage, { toast: hooks.toast, sfx: hooks.sfx, wish: () => pond.wish() });
 
     this.street = new StreetLife(layout, uniforms, sprites.characters, sprites.umbrellas);
+    this.delivery = new DeliveryView(stage);
     this.rain = new Rain(layout, puddles, grid, uniforms);
     scene.add(this.street.group);
     // The facades' 3D trim is too fine to make out in a puddle: the painted walls will do.
@@ -156,7 +159,8 @@ export class CityLevel implements Level {
     this.mirror.render(gl, this.scene, camera);
   }
 
-  update({ dt, time, night, rain, player, lamp, camera, viewHeight }: FrameContext): void {
+  update(ctx: FrameContext): void {
+    const { dt, time, night, rain, player, lamp, camera, viewHeight } = ctx;
     this.wet = rain;
     this.courier.copy(player);
     this.uniforms.uTime.value = time;
@@ -166,6 +170,7 @@ export class CityLevel implements Level {
     this.lampColor.copy(lamp);
     this.lamp.set(player.x, this.groundAt(player.x, player.z) + player.y + 2.1, player.z, 0.35 + 0.35 * rain);
     this.street.update(dt, night, rain, camera.position, player);
+    this.delivery.update(ctx, this.groundAt(player.x, player.z), this.street.customer, this.street.hop);
     this.sizeSteam(viewHeight);
     for (const fn of this.animated) fn(time, rain);
     this.lights.update(player, dt);

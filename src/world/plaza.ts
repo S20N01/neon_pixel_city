@@ -9,6 +9,7 @@ import { NEON } from '../config';
 import { Rng } from '../core/rng';
 import { bevel, paint } from '../render/brushes';
 import { cutaway, CUTAWAY, CUTAWAY_UNIFORMS } from '../render/cutaway';
+import { createBeamMaterial } from '../render/effectMaterials';
 import { BAYER, HASH, LOOK } from '../render/glsl';
 import { createPaintedMaterial } from '../render/paintedMaterial';
 import { pictureTexture } from '../render/pictureTexture';
@@ -277,53 +278,6 @@ function waterMaterial(time: { value: number }, wet: { value: number }, wish: { 
   });
 }
 
-/** The beam itself, with motes of light rising in it. */
-function beamMaterial(time: { value: number }, height: number): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: time, ...LOOK, ...CUTAWAY },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      varying vec3 vWorld;
-      varying vec2 vAt;
-      varying float vFacing;
-      varying float vFar;
-      void main() {
-        vAt = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorld = wp.xyz;
-        vec4 mv = viewMatrix * wp;
-        vFacing = abs(normalize(normalMatrix * normal).z);
-        vFar = -mv.z;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uBands;
-      ${CUTAWAY_UNIFORMS}
-      varying vec3 vWorld;
-      varying vec2 vAt;
-      varying float vFacing;
-      varying float vFar;
-      ${HASH}
-      ${BAYER}
-      void main() {
-        ${cutaway('prop')}
-        vec2 cell = floor(vec2(vAt.x * 128.0, vAt.y * ${(height * 8).toFixed(1)}));
-        float a = pow(vFacing, 2.0) * (1.0 - vAt.y) * 0.16;
-        a = mix(a, floor(a * 24.0 + bayer4(floor(gl_FragCoord.xy))) / 24.0, uBands);
-        // Motes: each column of the beam carries its own, at its own pace.
-        float column = h21(vec2(cell.x, 3.0));
-        float row = floor(cell.y - uTime * (4.0 + 10.0 * column));
-        a += step(0.986, h21(vec2(cell.x, row))) * (1.0 - vAt.y) * 0.9 * vFacing;
-        a *= clamp(1.0 - (vFar - 60.0) / 90.0, 0.0, 1.0);
-        gl_FragColor = vec4(vec3(0.2, 0.92, 0.95) * a, 1.0);
-      }`,
-  });
-}
-
 export interface Plaza {
   /** Somebody threw a coin: a ring runs over the water. */
   wish(): void;
@@ -346,7 +300,7 @@ export function buildPlaza({ layout, scene, uniforms, shine }: Stage): Plaza {
   water.position.y = WATER_LEVEL;
 
   const tall = 13;
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.3, tall, 20, 1, true).translate(0, tall / 2, 0), beamMaterial(uniforms.uTime, tall));
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.3, tall, 20, 1, true).translate(0, tall / 2, 0), createBeamMaterial(uniforms.uTime, new THREE.Color(0.2, 0.92, 0.95), { height: tall }));
   beam.position.y = WATER_LEVEL;
   beam.renderOrder = 3;
 

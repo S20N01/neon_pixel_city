@@ -62,13 +62,18 @@ button.active { color: var(--void); background: var(--cyan); border-color: var(-
 /* ── HUD ─────────────────────────────────────────── */
 #hud { position: fixed; inset: 0; pointer-events: none; }
 /* Touch screens are used up close, and the stick has to be right under the thumb. */
-body:not(.touch) :is(#hud, #start, #options) { zoom: var(--zoom); }
+body.touch { --zoom: 1; }
+:is(#hud, #start, #options, #city-map header) { zoom: var(--zoom); }
 #hud button { pointer-events: auto; }
 
 #hud-tl {
   position: absolute;
   top: var(--gutter);
   left: var(--gutter);
+  /* Dark behind the words, or a lit sign swallows them. It fades out like the compass next to it. */
+  --fade: 44px;
+  padding: 9px var(--fade) 8px 12px;
+  background: linear-gradient(90deg, rgba(9, 11, 32, 0.8) calc(100% - var(--fade)), transparent);
   font-size: 10px;
   line-height: 1.9;
   text-shadow: 2px 2px 0 #000;
@@ -78,10 +83,24 @@ body:not(.touch) :is(#hud, #start, #options) { zoom: var(--zoom); }
 #fps { color: var(--muted); font-size: 8px; }
 #fps.hidden { display: none; }
 #finds { color: var(--cyan); font-size: 8px; }
+#errand { color: var(--yellow); font-size: 8px; }
+/* A parcel with a ribbon around it, as on the radar. */
+#errand::before, #compass .goal::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background:
+    linear-gradient(transparent 3px, var(--void) 3px 5px, transparent 5px),
+    linear-gradient(90deg, transparent 4px, var(--void) 4px 6px, transparent 6px),
+    var(--yellow);
+}
 
 /* Title screen: the HUD stays out of the shot. */
-body.attract #hud { opacity: 0; pointer-events: none; }
-#hud { transition: opacity 0.6s; }
+body.attract #hud { opacity: 0; visibility: hidden; }
+#hud { transition: opacity 0.6s, visibility 0.6s; }
 
 /* ── Compass ribbon ──────────────────────────────── */
 #compass {
@@ -131,7 +150,9 @@ body.attract #hud { opacity: 0; pointer-events: none; }
 }
 /* Been there: the diamond turns hollow, as on the minimap. */
 #compass .venue.seen::before { background: none; border: 2px solid var(--c); box-shadow: none; }
-#compass .venue small { font-size: 8px; color: var(--c); transition: opacity 0.15s; }
+#compass :is(.venue, .goal) small { font-size: 8px; color: var(--c); transition: opacity 0.15s; }
+#compass .goal { --c: var(--yellow); z-index: 1; }
+#compass .goal::before { display: block; margin: 0 auto 3px; box-shadow: 0 0 0 1px var(--void), 0 0 8px var(--yellow); }
 #compass .venue small.crowded { opacity: 0; }
 
 /* ── Venue title card ───────────────────────────── */
@@ -169,6 +190,7 @@ body.attract #hud { opacity: 0; pointer-events: none; }
   100% { opacity: 0; }
 }
 
+/* A button, because the big map opens out of it. */
 #minimap {
   position: absolute;
   top: var(--gutter);
@@ -176,9 +198,16 @@ body.attract #hud { opacity: 0; pointer-events: none; }
   /* 84 radar pixels at 2×. The frame and shadow are drawn in the canvas. */
   width: 168px;
   height: 168px;
-  image-rendering: pixelated;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
 }
-#minimap.hidden { display: none; }
+#minimap canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#minimap:hover canvas { filter: brightness(1.25); }
+/* Keeps its place, because the big map opens from there all the same. */
+#minimap.hidden { visibility: hidden; }
 
 #prompt {
   position: absolute;
@@ -211,7 +240,7 @@ kbd {
   bottom: 150px;
   transform: translateX(-50%);
   width: max-content;
-  max-width: min(640px, calc(100vw - 32px));
+  max-width: min(940px, calc(100vw - 32px));
   padding: 8px 14px;
   text-align: center;
   font-size: 11px;
@@ -223,6 +252,8 @@ kbd {
   transition: opacity 0.3s;
 }
 #toast.visible { opacity: 1; }
+#toast span { display: inline-block; }
+#toast span:not(:last-child)::after { content: ' ·'; }
 
 #buttons {
   position: absolute;
@@ -401,6 +432,91 @@ body.menu-open #hud-tl { visibility: hidden; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+/* ── City map ────────────────────────────────────── */
+/* The radius of the lens. Registered, or it couldn't be animated. */
+@property --open { syntax: '<length>'; inherits: true; initial-value: 0px; }
+/* A native modal <dialog>. CityMap.ts measures the room for it, and sets where the lens is (--from) and how far it opens (--lens to --reach). */
+#city-map {
+  --edge: calc(var(--gutter) * var(--zoom));
+  position: fixed;
+  inset: 0;
+  width: max-content;
+  height: max-content;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  color: var(--ink);
+  background: none;
+  outline: none;
+  /* Closed, it is as big as the radar and right behind it. */
+  --open: var(--lens);
+  clip-path: circle(var(--open) at var(--from));
+  transition: --open 0.3s steps(12), overlay 0.3s allow-discrete, display 0.3s allow-discrete;
+}
+#city-map[open] { --open: var(--reach); }
+#city-map:not([open]) { pointer-events: none; }
+#city-map.fitting { display: block; visibility: hidden; transition: none; }
+/* The rim of the radar, which grows with it. */
+#city-map::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--from), transparent calc(var(--open) - 4px), var(--cyan) 0);
+  pointer-events: none;
+}
+#city-map::backdrop {
+  background: rgba(9, 11, 32, 0);
+  transition: background-color 0.3s steps(6), overlay 0.3s allow-discrete, display 0.3s allow-discrete;
+}
+#city-map[open]::backdrop { background: rgba(9, 11, 32, 0.6); }
+@starting-style {
+  #city-map[open]::backdrop { background: rgba(9, 11, 32, 0); }
+}
+
+#city-map .panel {
+  display: flex;
+  flex-direction: column;
+  background: #070919;
+  border: calc(2px * var(--zoom)) solid var(--cyan);
+  box-shadow: calc(6px * var(--zoom)) calc(6px * var(--zoom)) 0 #000, 0 0 24px rgba(66, 232, 224, 0.35);
+}
+/* As big as it may get: the city is square, and some of the dark around it looks good. */
+#city-map.wide .panel {
+  --tall: calc(100dvh - 2 * var(--edge));
+  --broad: calc(100vw - 2 * var(--edge));
+  width: min(var(--broad), var(--tall) * 1.12);
+  height: min(var(--tall), var(--broad) * 1.3);
+}
+#city-map.wide canvas { display: none; }
+
+#city-map header {
+  /* The map decides how wide this is, not the words over it. */
+  contain: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 8px 8px 14px;
+}
+#city-map h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 2px;
+  color: var(--cyan);
+  text-shadow: 2px 2px 0 #000, 0 0 14px rgba(66, 232, 224, 0.9);
+  animation: tube-on 0.6s steps(1) both;
+}
+#city-map .tally { margin: 0 0 0 auto; font-size: 8px; color: var(--muted); }
+#city-map header button { width: 26px; height: 26px; padding: 0; letter-spacing: 0; }
+
+#city-map .sheet { position: relative; flex: 1 1 auto; min-height: 0; }
+#city-map canvas { display: block; image-rendering: pixelated; }
+#city-map .you { position: absolute; }
+
 /* ── Touch ───────────────────────────────────────── */
 #touch-controls { display: none; }
 body.touch #touch-controls {
@@ -474,8 +590,9 @@ body.touch #toast { top: 22%; bottom: auto; }
   45% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #start h1 span:first-child, #titlecard.visible, #options h2 { animation: none; }
+  #start h1 span:first-child, #titlecard.visible, #options h2, #city-map h2 { animation: none; }
   #titlecard.visible { opacity: 1; }
+  #city-map, #city-map::backdrop { transition: none; }
 }
 #start h1 {
   margin: 0;
@@ -504,14 +621,28 @@ body.touch .resume kbd { display: none; }
   #btn-rain, #btn-pixel { display: none; }
   /* 84 radar pixels again, at 4/3: small screens have dense ones. */
   #minimap { width: 112px; height: 112px; }
-  #hud-tl { font-size: 8px; }
+  #hud-tl { --fade: 24px; padding: 6px var(--fade) 6px 8px; font-size: 8px; }
   #hud-tl .brand { font-size: 9px; }
   #buttons button { padding: 7px 6px; font-size: 8px; }
+  #city-map { --edge: 8px; }
+}
+/* A phone on its side: messages stay clear of the radar, and the title goes next to the map, not on top of it. */
+@media (max-height: 480px) {
+  #toast { max-width: calc(100vw - 2 * (112px + 2 * var(--gutter))); }
+  #city-map .panel { flex-direction: row-reverse; }
+  #city-map.wide .panel { width: min(var(--broad), var(--tall) * 1.12 + 120px); }
+  #city-map header { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; width: 120px; padding: 8px; }
+  #city-map h2, #city-map .tally { order: 1; margin: 0; line-height: 1.8; text-align: right; }
 }
 @media (max-width: 640px) {
+  #city-map header button { margin-left: auto; }
+  #city-map .tally { order: 1; flex-basis: 100%; margin: 0; }
+  /* A line for each phrase. */
+  #toast span { display: block; }
+  #toast span:not(:last-child)::after { content: none; }
   /* The compass moves in under the readout, next to the minimap. */
   #compass {
-    top: calc(var(--gutter) + 78px);
+    top: calc(var(--gutter) + 94px);
     left: var(--gutter);
     width: calc(100vw - 112px - 3 * var(--gutter));
     min-width: 0;

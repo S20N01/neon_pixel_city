@@ -7,8 +7,10 @@ import { Game } from './game/Game';
 import { controls, isTouch } from './ui/controls';
 import { Hud } from './ui/Hud';
 import { OptionsMenu } from './ui/OptionsMenu';
+import { StartScreen } from './ui/StartScreen';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const start = new StartScreen($('start'));
 
 function supportsWebGL2(): boolean {
   try {
@@ -21,20 +23,16 @@ function supportsWebGL2(): boolean {
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
 async function boot(): Promise<void> {
-  const status = $('start-status');
-  if (!supportsWebGL2()) {
-    status.textContent = 'THIS CITY NEEDS WEBGL2. TRY A NEWER BROWSER.';
-    return;
-  }
+  if (!supportsWebGL2()) return start.say('THIS CITY NEEDS WEBGL2. TRY A NEWER BROWSER.');
   // Signs are drawn into canvases with the pixel font, so it must be loaded first.
   await Promise.race([document.fonts.load('16px "Press Start 2P"'), sleep(2500)]);
-  status.textContent = 'BUILDING THE CITY…';
+  start.say('BUILDING THE CITY…');
   // Let that show before the browser is busy. A tab in the background gets no frames: it goes ahead, and is ready when you look.
   await Promise.race([new Promise(r => requestAnimationFrame(r)), sleep(200)]);
 
   const canvas = $<HTMLCanvasElement>('view');
   const input = new Input(canvas, $('stick'));
-  const hud = new Hud();
+  const hud = new Hud(open => game.setMenuOpen(open));
   const settings = new SettingsStore();
   const game = new Game(canvas, input, hud, settings);
   if (import.meta.env.DEV) Object.assign(window, { __game: game });
@@ -68,6 +66,7 @@ async function boot(): Promise<void> {
     look: () => game.toggleLook(),
     help: () => menu.open('controls'),
     menu: () => menu.open(),
+    map: () => hud.openMap(),
   };
   input.setCommands(commands);
   const onClick = (id: string, fn: () => void): void => {
@@ -82,6 +81,7 @@ async function boot(): Promise<void> {
   onClick('btn-pixel', commands.pixel);
   onClick('btn-options', commands.menu);
   onClick('btn-help', commands.help);
+  onClick('minimap', commands.map);
   onClick('btn-start-options', commands.menu);
 
   // Touch buttons map onto the same actions as keys.
@@ -95,19 +95,21 @@ async function boot(): Promise<void> {
     e.preventDefault();
     input.trigger('jump');
   });
+  // The prompt looks like a button, so it works like one. Only for a tap: a thumb that walks may well start there.
+  input.onTap = (x, y) => {
+    if (hud.promptAt(x, y)) input.trigger('interact');
+  };
 
   await game.prepare();
-  status.textContent = '';
   game.attract();
-  $('start').classList.add('ready');
-  const go = (sound: boolean): void => {
-    $('start').classList.add('gone');
+  start.open(sound => {
     // Sound may already be on from the Options menu; the button picked here decides.
     if (sound !== game.soundOn) toggleSound();
     game.start();
-  };
-  $('btn-start').addEventListener('click', () => go(false), { once: true });
-  $('btn-start-sound').addEventListener('click', () => go(true), { once: true });
+  });
 }
 
-void boot();
+boot().catch((err: unknown) => {
+  console.error(err);
+  start.say('THE CITY DID NOT START. PLEASE RELOAD THE PAGE.');
+});

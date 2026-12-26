@@ -84,15 +84,15 @@ We measured this in a 1280 × 720 window on a computer without a separate graphi
 | Draw calls | 178 to 293 | 196 to 223 | 40 to 45 |
 | Triangles | 278,000 to 462,000 | 331,000 to 351,000 | 19,000 to 25,000 |
 
-The browser downloads about 360 kB before you can play, and 35 kB more for the rooms:
+The browser downloads about 380 kB before you can play, and 35 kB more for the rooms:
 
 | Part | Compressed |
 | --- | --- |
 | three.js | 158 kB |
-| Game | 175 kB |
+| Game | 191 kB |
 | Painting code, shared with the model page | 10 kB |
 | Pixel font | 12.5 kB |
-| Styles | 3.4 kB |
+| Styles | 4.4 kB |
 
 ## Where things are in the code
 
@@ -107,12 +107,15 @@ src/
     Game.ts              the loop, walking in and out of shops, quality
     Level.ts             what a level has to provide
     Player.ts            moves the courier
+    Errands.ts           deliveries: dispatch calls, a parcel waits, somebody gets it
     CameraRig.ts         the camera that circles the courier
     TitleShot.ts         the title screen's orbit around the pond
   world/
     cityLayout.ts        where everything stands (no three.js)
     facade.ts            the window grid that the wall shader and the models share
     facadeLayout.ts      where balconies, pipes and roof tanks go (no three.js)
+    parcels.ts           the twelve parcels, and how they find an address (no three.js)
+    DeliveryView.ts      the parcel, its marks, and how it hops into the box
     CityLevel.ts         calls the builders of the street one after another
     stage.ts             what each builder gets to work with
     NightSky.ts          night colours
@@ -157,9 +160,10 @@ src/
     sprites.ts           the other people and their umbrellas
     SpriteBatch.ts       draws a crowd in one call
   audio/AudioEngine.ts   music, rain, footsteps
-  ui/                    display, radar, options menu
+  ui/                    start screen, display, radar, city map, options menu
   viewer/                the model page
 models/                  the 3D models as .glb files, and the model page
+public/                  the icon in the browser tab, the picture for shared links
 tools/                   turns the game's models into .glb files
 tests/                   run them with npm test
 docs/                    this page, the problems, the model guide
@@ -172,4 +176,5 @@ prompt.md                the master prompt
 - To put something new on the street, follow [the model guide](3d-models.md). It goes through every step with a phone booth.
 - To reshape the city, change `CITY` in `config.ts`. The tests check that you can still reach every door, that the roads stay free and that no towers overlap.
 - To change the look, try `RENDER` in `config.ts` (rows, colours), `bloom` in each level (glow), `CAMERA` (lens and distance) and `KEYS` in `NightSky.ts` (night colours).
+- To add a parcel, add a line to `PARCELS` in `parcels.ts`: where it waits, what kind of shop gets it, and what everybody has to say. It finds its own address.
 - To add a person, add a `Look` to `LOOKS` in `sprites.ts`.

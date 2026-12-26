@@ -16,9 +16,11 @@ import { characterAtlas, UMBRELLA_COLORS, umbrellaAtlas } from '../render/sprite
 import { controls } from '../ui/controls';
 import type { Hud } from '../ui/Hud';
 import { CityLevel } from '../world/CityLevel';
+import { PARCELS } from '../world/parcels';
 import { STRAYS } from '../world/strays';
 import { CameraRig } from './CameraRig';
 import { Curtain } from './Curtain';
+import { Errands } from './Errands';
 import { Found } from './Found';
 import type { FrameContext, Interactable, Level } from './Level';
 import { PixelGovernor } from './PixelGovernor';
@@ -41,6 +43,8 @@ export class Game {
   private readonly curtain = new Curtain();
   private readonly places = new Found('neon-pixel-city:visited', LANDMARKS.map(l => l.id));
   private readonly cats = new Found('neon-pixel-city:cats', STRAYS.map(s => s.name));
+  private readonly parcels = new Found('neon-pixel-city:parcels', PARCELS.map(p => p.id));
+  private readonly errands: Errands;
   private readonly pacer = new FramePacer(RENDER.maxFps);
   private readonly governor = new PixelGovernor();
   private level: Level;
@@ -75,21 +79,31 @@ export class Game {
       const p = this.player.position;
       this.audio.sfx('honk', 1 - Math.hypot(x - p.x, z - p.z) / 40);
     };
+    this.errands = new Errands(this.city, this.parcels, {
+      say: (text, seconds) => this.hud.toast(text, seconds),
+      title: (name, line, color, badge) => this.hud.titleCard(name, line, color, badge),
+      sfx: kind => this.audio.sfx(kind),
+      react: (to, at) => this.player.react(to, at),
+      goal: goal => this.hud.setGoal(goal),
+      arrived: () => this.showFinds(),
+    });
     this.rooms = new Rooms(this.city.mirror, id => ({
       exit: () => this.exitTo(id),
       toast,
       sfx: k => this.audio.sfx(k),
       skipTime: h => (this.nightOffset += h / NIGHT_HOURS),
+      news: () => this.errands.news,
     }));
     this.title = new TitleShot(this.renderer.camera, this.city.layout.plaza, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-    this.hud.buildNavigation(this.city.layout, [...this.city.landmarkDoors.values()]);
+    this.hud.buildNavigation(this.city.layout, [...this.city.landmarkDoors.values()], this.city.street);
     this.showFinds();
     this.level = this.city;
-    this.ctx = { dt: 0, time: 0, night: 0, rain: 1, player: this.player.position, camera: this.renderer.camera, lamp: this.player.lamp, viewHeight: this.renderer.height };
+    this.ctx = { dt: 0, time: 0, night: 0, rain: 1, player: this.player.position, heading: 0, camera: this.renderer.camera, lamp: this.player.lamp, viewHeight: this.renderer.height };
     this.goToSpawn();
     this.applySettings(settings.get(), null);
     settings.subscribe((next, prev) => this.applySettings(next, prev));
+    document.addEventListener('visibilitychange', () => this.audio.setHidden(document.hidden));
   }
 
   /** Settles when the city can be shown. */
@@ -99,7 +113,6 @@ export class Game {
 
   /** Starts rendering the slow orbit that sits behind the title screen. */
   attract(): void {
-    document.body.classList.add('attract');
     this.renderer.gl.setAnimationLoop(now => {
       if (this.pacer.tick(now)) this.frame(this.pacer.delta);
     });
@@ -157,7 +170,7 @@ export class Game {
     return { fps: this.governor.fps, scale: this.renderer.scale };
   }
 
-  /** The Options menu is open: the courier stands still, the city keeps going behind it. */
+  /** The Options menu or the big map is open: the courier stands still, the city keeps going behind it. */
   setMenuOpen(open: boolean): void {
     this.input.release();
     this.input.enabled = !open && this.playing;
@@ -193,6 +206,10 @@ export class Game {
     ctx.night = night;
     ctx.rain = inCity ? this.rainAmount : 0;
     ctx.viewHeight = this.renderer.height;
+    ctx.heading = this.player.yaw;
+    if (this.playing) this.errands.update(dt);
+    const { goal } = this.errands;
+    this.player.goal = inCity && goal?.carrying ? goal : null;
     this.level.update(ctx);
 
     this.updateInteraction(busy);
@@ -261,9 +278,11 @@ export class Game {
 
   private updateHud(night: number): void {
     this.hud.setClock(20 + night * NIGHT_HOURS);
-    if (this.level !== this.city || !this.playing) return;
-    const p = this.player.position;
-    this.hud.updateNavigation(p.x, p.z, this.player.yaw, this.rig.yaw, this.time);
+    if (!this.playing) return;
+    // Inside one of the places, the map shows its door.
+    const door = this.city.landmarkDoors.get(this.level.id as LandmarkId);
+    const { x, z } = door ?? this.player.position;
+    this.hud.updateNavigation({ x, z, heading: this.player.yaw, view: this.rig.yaw, inside: door !== undefined }, this.time);
   }
 
   // ── Picture quality ──────────────────────────────────────────────────
@@ -350,10 +369,10 @@ export class Game {
     this.hud.titleCard(name, says, fur, this.cats.complete ? 'EVERY CAT KNOWS YOU · SOMEBODY IS COMING ALONG' : `NEW FRIEND · ${this.cats.tally}`);
   }
 
-  /** Counts what was found, and hands out what that is worth: all cats a kitten, all places an umbrella. */
+  /** Counts what was found and delivered, and hands out what that is worth: all cats a kitten, all places an umbrella, all parcels new shoes. */
   private showFinds(): void {
-    this.hud.setFinds(`PLACES ${this.places.tally} · CATS ${this.cats.tally}`, this.places.all);
-    this.player.setRewards(this.cats.complete, this.places.complete);
+    this.hud.setFinds(this.places, this.cats, this.parcels);
+    this.player.setRewards({ kitten: this.cats.complete, sunset: this.places.complete, shoes: this.parcels.complete });
   }
 
   private exitTo(id: LandmarkId): void {

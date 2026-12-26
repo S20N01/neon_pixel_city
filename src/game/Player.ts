@@ -13,6 +13,7 @@ import { standing, type CourierState, type Reaction } from '../courier/Motion';
 import { SpriteBatch } from '../render/SpriteBatch';
 import { MIRROR_LAYER } from '../render/StreetMirror';
 import { FRAME_H, FRAME_W, FRAMES, SPRITE_PX_PER_M, UMBRELLA_H, UMBRELLA_W, type SpriteAtlas } from '../render/sprites';
+import { NeonSteps } from './NeonSteps';
 
 /** Metres walked per animation frame (4 frames = one two-step cycle). */
 const STRIDE_PER_FRAME = 0.55;
@@ -49,6 +50,8 @@ export class Player {
 
   /** Something in reach that can be used. */
   interest: { readonly x: number; readonly y?: number; readonly z: number } | null = null;
+  /** Where the parcel in the box has to go: the box points there. */
+  goal: { readonly x: number; readonly z: number } | null = null;
 
   private readonly sprite: SpriteBatch;
   private readonly umbrella: SpriteBatch;
@@ -58,6 +61,7 @@ export class Player {
   private readonly gaze = new THREE.Vector3();
   private style: CourierStyle = 'model';
   private readonly light = new THREE.PointLight(NEON.cyan, 2.4, 6, 2);
+  private readonly shoes = new NeonSteps();
   private umbrellaOpen = 0;
   /** Called when a foot comes down: where, and how hard (0..1). */
   onFootfall: ((x: number, z: number, force: number) => void) | null = null;
@@ -92,7 +96,7 @@ export class Player {
       lift: 0.72,
       depthBias: -0.06,
     });
-    this.root.add(this.sprite.group, this.umbrella.group, this.model.root, this.light);
+    this.root.add(this.sprite.group, this.umbrella.group, this.model.root, this.light, this.shoes.mesh);
     for (const o of [this.sprite.mesh, this.umbrella.mesh, this.model.mesh, this.light]) o.layers.enable(MIRROR_LAYER);
     this.setStyle(this.style);
   }
@@ -109,10 +113,11 @@ export class Player {
     this.model.react(to);
   }
 
-  /** What the courier has earned: a kitten on the box, and an umbrella like a sunset with light to match. */
-  setRewards(kitten: boolean, sunset: boolean): void {
+  /** What the courier has earned: a kitten on the box, an umbrella like a sunset with light to match, and shoes that light up the ground. */
+  setRewards({ kitten, sunset, shoes }: { kitten: boolean; sunset: boolean; shoes: boolean }): void {
     this.model.kitten = kitten;
     this.model.sunset = sunset;
+    this.shoes.on = shoes;
     this.light.color.setHex(sunset ? 0xff6a5a : NEON.cyan);
   }
 
@@ -195,7 +200,7 @@ export class Player {
     this.position.z += this.velocity.z * dt;
     this.position.y += this.velocity.y * dt;
     if (this.position.y <= 0) {
-      if (!this.grounded) this.onFootfall?.(this.position.x, this.position.z, 1);
+      if (!this.grounded) this.land(this.position.x, this.position.z, 1);
       this.position.y = 0;
       this.velocity.y = 0;
       this.grounded = true;
@@ -226,7 +231,13 @@ export class Player {
     this.steps = steps;
     if (dt === 0 || !this.grounded || !this.moving) return;
     const at = model ? this.model.foot : this.position;
-    this.onFootfall?.(at.x, at.z, Math.min(1, this.speed / PLAYER.sprintSpeed));
+    this.land(at.x, at.z, Math.min(1, this.speed / PLAYER.sprintSpeed));
+  }
+
+  /** A foot came down, or both. */
+  private land(x: number, z: number, force: number): void {
+    this.onFootfall?.(x, z, force);
+    this.shoes.step(x, this.ground, z);
   }
 
   private describe(): CourierState {
@@ -240,12 +251,14 @@ export class Player {
     s.grounded = this.grounded;
     s.umbrella = this.umbrellaOpen;
     s.gaze = interest && this.gaze.set(interest.x, interest.y ?? this.ground + 1.3, interest.z);
+    s.goal = this.goal;
     return s;
   }
 
   /** Pushes the current state into the sprite or model. Call once per frame, and after any external move. */
   sync(dt = 0): void {
     const p = this.position;
+    this.shoes.update(dt);
     if (this.style === 'model') {
       if (dt > 0) {
         this.exposure += (this.targetExposure() - this.exposure) * (1 - Math.exp(-4 * dt));

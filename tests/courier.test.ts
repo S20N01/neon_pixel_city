@@ -5,6 +5,7 @@ import { CourierModel } from '../src/courier/CourierModel';
 import { LEGS, Motion, Spring, standing, stepLength, type CourierState, type Pose } from '../src/courier/Motion';
 import { BONES, buildOutfit } from '../src/courier/outfit';
 import { FACES, LEDS, PackFace, type Mood } from '../src/courier/PackFace';
+import { PLAIN } from '../src/render/picture';
 
 const DT = 1 / 60;
 
@@ -178,6 +179,76 @@ describe('the mood of the box', () => {
     // A glance to the side moves the calm face.
     face.update(DT, 'calm', 0);
     expect(face.update(DT, 'calm', 1)).toBe(true);
+  });
+});
+
+describe('the way to a customer', () => {
+  const EIGHTH = Math.PI / 4;
+  /** Where most of the light is, seen from the middle of the LEDs: right and up. An arrow is heaviest at its head. */
+  const weight = ({ picture }: PackFace): { right: number; up: number } => {
+    let [right, up] = [0, 0];
+    for (let y = 0; y < LEDS.tall; y++) {
+      for (let x = 0; x < LEDS.wide; x++) {
+        if (picture.data[(y * LEDS.wide + x) * 4 + 3]! <= PLAIN) continue;
+        right += x - (LEDS.wide - 1) / 2;
+        up += y - (LEDS.tall - 1) / 2;
+      }
+    }
+    return { right: Math.round(right), up: Math.round(up) };
+  };
+
+  it('is an arrow on the box, in eight directions', () => {
+    const face = new PackFace();
+    for (let i = -4; i < 12; i++) {
+      face.update(DT, 'way', 0, i * EIGHTH);
+      const { right, up } = weight(face);
+      const same = (light: number, wanted: number): boolean => Math.sign(light) === Math.sign(Math.round(wanted));
+      expect(same(right, Math.sin(i * EIGHTH) * 9), `${i} right`).toBe(true);
+      expect(same(up, Math.cos(i * EIGHTH) * 9), `${i} up`).toBe(true);
+    }
+  });
+
+  it('does not flicker between two of them', () => {
+    const face = new PackFace();
+    face.update(DT, 'way', 0, EIGHTH * 0.45);
+    const before = [...face.picture.texels];
+    for (const wobble of [0.52, 0.47, 0.56, 0.44]) face.update(0, 'way', 0, EIGHTH * wobble);
+    expect([...face.picture.texels]).toEqual(before);
+    face.update(0, 'way', 0, EIGHTH * 0.8);
+    expect([...face.picture.texels]).not.toEqual(before);
+  });
+
+  it('turns with the courier: to the right is where the right hand is', () => {
+    const goal = { x: 10, z: 0 };
+    const m = new Motion();
+    // Facing north, the east is on the right.
+    m.snap(0);
+    m.update(DT, { ...standing, goal });
+    expect(m.mood).toBe('way');
+    expect(m.way).toBeCloseTo(Math.PI / 2);
+    // Facing east (yaw counts to the left) it is straight ahead, facing south on the left.
+    m.snap(-Math.PI / 2);
+    m.update(DT, { ...standing, yaw: -Math.PI / 2, goal });
+    expect(m.way).toBeCloseTo(0);
+    m.snap(Math.PI);
+    m.update(DT, { ...standing, yaw: Math.PI, goal });
+    expect(m.way).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('is not as important as news, but more than a run', () => {
+    const goal = { x: 0, z: -40 };
+    const m = new Motion();
+    move(m, PLAYER.sprintSpeed, 1, undefined, { goal });
+    expect(m.mood).toBe('way');
+    move(m, 0, 0.5, undefined, { goal, gaze: { x: 1, y: 1.3, z: -1 } });
+    expect(m.mood).toBe('hint');
+    m.react('take');
+    move(m, 0, 0.3, undefined, { goal });
+    expect(m.mood).toBe('wow');
+    move(m, 0, 2, undefined, { goal });
+    expect(m.mood).toBe('way');
+    move(m, 0, 0.1);
+    expect(m.mood).toBe('calm');
   });
 });
 

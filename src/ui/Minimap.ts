@@ -8,6 +8,7 @@
  */
 import { CITY, NEON } from '../config';
 import type { CityLayout } from '../world/cityLayout';
+import { arrowhead, diamond, north, parcel } from './marks';
 
 export interface MapMarker {
   id: string;
@@ -88,6 +89,8 @@ const SIZE = 84;
 const C = 40;
 const R_OUTER = 39.5;
 const R_DIAL = 36.5;
+/** Where the dial is on the canvas, as parts of its side. */
+export const DIAL = { middle: (C + 0.5) / SIZE, radius: R_OUTER / SIZE } as const;
 /** Markers stay this far in; farther places slide along the rim. */
 const R_MARKER = 32.5;
 /** Metres per radar pixel. */
@@ -109,9 +112,7 @@ function rgba(color: number, k = 1, mix = 0, amount = 0): number {
 const INK = rgba(0x05060f);
 const WHITE = rgba(0xffffff);
 const MAGENTA = rgba(NEON.magenta);
-
-/** Five-row pixel "N" for the north mark. */
-const LETTER_N = ['#..#', '##.#', '#.##', '#..#', '#..#'];
+const YELLOW = rgba(NEON.yellow);
 
 export class Minimap {
   private readonly ctx: CanvasRenderingContext2D;
@@ -125,8 +126,9 @@ export class Minimap {
   private map: TileMap | null = null;
   private markers: readonly MapMarker[] = [];
   private seen: ReadonlySet<string> = new Set();
+  private goal: { readonly x: number; readonly z: number } | null = null;
 
-  constructor(readonly canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
     canvas.width = canvas.height = SIZE;
     this.ctx = canvas.getContext('2d')!;
     this.image = this.ctx.createImageData(SIZE, SIZE);
@@ -162,6 +164,11 @@ export class Minimap {
     this.seen = ids;
   }
 
+  /** Where the courier's work goes on. */
+  setGoal(at: { readonly x: number; readonly z: number } | null): void {
+    this.goal = at;
+  }
+
   /**
    * @param heading the courier's yaw, 0 = facing -z
    * @param camYaw the camera's yaw (same convention); the map turns so this points up
@@ -192,27 +199,34 @@ export class Minimap {
       }
     }
 
-    // North rides on the bezel, turning against the camera.
-    this.letterN(C + Math.round(sin * R_DIAL), C - Math.round(cos * R_DIAL));
+    // North rides on the bezel, turning against the camera. There it never covers a marker.
+    const [nx, ny] = [C + Math.round(sin * R_DIAL), C - Math.round(cos * R_DIAL)];
+    north((x, y, edge) => (out[(ny + y) * SIZE + nx + x] = edge ? INK : MAGENTA));
 
     const beat = time % 1 < 0.5;
+    /** Where a place in the city is on the dial. What is too far away slides along its rim. */
+    const find = (x: number, z: number): { dx: number; dy: number; far: boolean } => {
+      const rx = (x - px) / MPP;
+      const rz = (z - pz) / MPP;
+      const dx = cos * rx - sin * rz;
+      const dy = sin * rx + cos * rz;
+      const k = Math.min(1, R_MARKER / Math.max(1e-6, Math.hypot(dx, dy)));
+      return { dx: dx * k, dy: dy * k, far: k < 1 };
+    };
     for (const m of this.markers) {
-      const rx = (m.x - px) / MPP;
-      const rz = (m.z - pz) / MPP;
-      let dx = cos * rx - sin * rz;
-      let dy = sin * rx + cos * rz;
-      const dist = Math.hypot(dx, dy);
-      const far = dist > R_MARKER;
-      if (far) {
-        dx *= R_MARKER / dist;
-        dy *= R_MARKER / dist;
-      }
+      const { dx, dy, far } = find(m.x, m.z);
       const seen = this.seen.has(m.id);
       const radius = far ? 1 : seen ? 2 : beat ? 3 : 2;
-      this.diamond(C + Math.round(dx), C + Math.round(dy), radius, rgba(m.color, seen && far ? 0.6 : 1), seen && !far);
+      const [cx, cy, color] = [C + Math.round(dx), C + Math.round(dy), rgba(m.color, seen && far ? 0.6 : 1)];
+      diamond(radius, seen && !far, (x, y, edge) => this.plot(cx + x, cy + y, edge ? INK : color));
     }
 
-    this.arrow(camYaw - heading);
+    if (this.goal) {
+      const { dx, dy } = find(this.goal.x, this.goal.z);
+      const [cx, cy] = [C + Math.round(dx), C + Math.round(dy)];
+      parcel((x, y, edge) => this.plot(cx + x, cy + y, edge ? INK : beat ? YELLOW : WHITE));
+    }
+    arrowhead(camYaw - heading, (x, y, edge) => this.plot(C + x, C + y, edge ? INK : WHITE));
     this.ctx.putImageData(this.image, 0, 0);
   }
 
@@ -240,43 +254,6 @@ export class Minimap {
 
   private plot(x: number, y: number, color: number): void {
     if (this.zone[y * SIZE + x]) this.out[y * SIZE + x] = color;
-  }
-
-  private diamond(cx: number, cy: number, radius: number, color: number, hollow: boolean): void {
-    for (let y = -radius - 1; y <= radius + 1; y++) {
-      for (let x = -radius - 1; x <= radius + 1; x++) {
-        const d = Math.abs(x) + Math.abs(y);
-        if (d > radius + 1) continue;
-        this.plot(cx + x, cy + y, d > radius || (hollow && d < radius) ? INK : color);
-      }
-    }
-  }
-
-  /** A small plate on the bezel, so it never covers a marker. */
-  private letterN(cx: number, cy: number): void {
-    for (let y = -3; y <= 3; y++) {
-      for (let x = -3; x <= 2; x++) {
-        const on = LETTER_N[y + 2]?.[x + 2] === '#';
-        this.out[(cy + y) * SIZE + cx + x] = on ? MAGENTA : INK;
-      }
-    }
-  }
-
-  /** The courier: a white arrowhead with a one-pixel dark outline, turned clockwise by `angle`. */
-  private arrow(angle: number): void {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const inside = (dx: number, dy: number): boolean => {
-      const x = Math.abs(cos * dx + sin * dy);
-      const y = cos * dy - sin * dx;
-      return y >= -5 && x <= (y + 5) * 0.42 && y <= 2 + x * 0.6;
-    };
-    for (let y = -7; y <= 7; y++) {
-      for (let x = -7; x <= 7; x++) {
-        if (inside(x, y)) this.plot(C + x, C + y, WHITE);
-        else if (inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)) this.plot(C + x, C + y, INK);
-      }
-    }
   }
 }
 

@@ -6,8 +6,20 @@
     <meta name="theme-color" content="#090b20" />
     <meta name="description" content="A rainy, explorable neon city rendered in pixel-art 3D." />
     <title>Neon Pixel City</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <!-- What a link to this page looks like in a chat or a post. These need full addresses: change them for a site of your own. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://neon-pixel-city.vercel.app/" />
+    <meta property="og:title" content="Neon Pixel City" />
+    <meta property="og:description" content="You are a courier, it is night, and six places are still open. A small neon city in the rain that runs in your browser." />
+    <meta property="og:image" content="https://neon-pixel-city.vercel.app/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A courier with a glowing umbrella beside a koi pond on a rainy square, with neon signs all around" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
-  <body>
+  <body class="attract">
     <canvas id="view" tabindex="0" aria-label="Neon Pixel City 3D view"></canvas>
 
     <div id="hud">
@@ -15,11 +27,12 @@
         <div class="brand">NEON PIXEL CITY</div>
         <div><span id="clock">21:30</span> · <span id="location">STREET LEVEL</span></div>
         <div id="finds"></div>
+        <div id="errand" title="Parcels"></div>
         <div id="fps"></div>
       </div>
       <div id="compass" aria-hidden="true"></div>
       <div id="titlecard" role="status" aria-live="polite"></div>
-      <canvas id="minimap" aria-hidden="true"></canvas>
+      <button id="minimap" title="City map (N)" aria-label="City map"><canvas aria-hidden="true"></canvas></button>
       <div id="prompt" role="status"></div>
       <div id="toast" role="status" aria-live="polite"></div>
       <div id="buttons">

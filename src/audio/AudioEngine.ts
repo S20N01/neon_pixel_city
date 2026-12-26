@@ -8,7 +8,7 @@
  */
 import { CLUB_BPM } from '../config';
 
-export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'splash' | 'honk';
+export type Sfx = 'blip' | 'coin' | 'purr' | 'buy' | 'hack' | 'drop' | 'door' | 'step' | 'splash' | 'honk' | 'call' | 'parcel' | 'thanks';
 
 const CHORDS = [
   [57, 60, 64, 67], // Am7
@@ -27,6 +27,11 @@ export interface Volumes {
 
 /** Perceptual fader: half way is about −12 dB, not −6. */
 const fader = (v: number): number => v * v;
+/** Volume of everything together. */
+const LOUD = 0.8;
+/** How fast it fades in and out, and how long after that the audio engine goes to rest, in seconds. */
+const FADE = 0.15;
+const REST = 1;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -47,6 +52,8 @@ export class AudioEngine {
   private nextBeatAt = 0;
   private beat = 0;
   private on = false;
+  private hidden = false;
+  private restTimer = 0;
 
   get enabled(): boolean {
     return this.on;
@@ -54,16 +61,32 @@ export class AudioEngine {
 
   toggle(): boolean {
     this.on = !this.on;
-    if (this.on) this.start();
-    if (this.ctx) this.master.gain.setTargetAtTime(this.on ? 0.8 : 0, this.ctx.currentTime, 0.15);
+    if (this.on && !this.ctx) this.build();
+    this.settle();
     return this.on;
   }
 
-  private start(): void {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
-    }
+  /**
+   * The tab was hidden, or somebody looks at it again. Hidden tabs get no
+   * frames, so `update` would not be called: one chord would go on forever.
+   */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    this.settle();
+  }
+
+  /** Fades in or out, whichever it should be now. A silent audio engine rests, which also stops its clock. */
+  private settle(): void {
+    const { ctx } = this;
+    if (!ctx) return;
+    const audible = this.on && !this.hidden;
+    this.master.gain.setTargetAtTime(audible ? LOUD : 0, ctx.currentTime, FADE);
+    window.clearTimeout(this.restTimer);
+    if (audible) void ctx.resume();
+    else this.restTimer = window.setTimeout(() => void ctx.suspend(), REST * 1000);
+  }
+
+  private build(): void {
     const ctx = (this.ctx = new AudioContext());
     const comp = ctx.createDynamicsCompressor();
     comp.connect(ctx.destination);
@@ -146,8 +169,11 @@ export class AudioEngine {
       this.setChord(this.chord, now);
       this.nextChordAt = now + 8;
     }
-    // Look-ahead scheduler for the club beat.
+    // Look-ahead scheduler for the club beat. After a gap it doesn't catch up, but comes back in on the beat.
     const spb = 60 / CLUB_BPM / 2;
+    const missed = Math.max(0, Math.ceil((now - this.nextBeatAt) / spb));
+    this.nextBeatAt += missed * spb;
+    this.beat += missed;
     while (this.nextBeatAt < now + 0.15) {
       if (club > 0.01) this.scheduleBeat(this.nextBeatAt, this.beat);
       this.nextBeatAt += spb;
@@ -226,6 +252,21 @@ export class AudioEngine {
         // The same step, with water on top of it.
         this.noiseHit(t, 0.05, 450 + Math.random() * 150, 0.026 * gain, this.effects);
         this.noiseHit(t + 0.012, 0.12, 1700 + Math.random() * 900, 0.022 * gain, this.effects);
+        break;
+      case 'call':
+        // Dispatch rings twice, politely.
+        for (const at of [t, t + 0.32]) [784, 988, 1175].forEach((f, i) => tone(f, at + i * 0.055, 0.1, 'triangle', 0.09));
+        break;
+      case 'parcel':
+        // Cardboard, and then two notes going up: it's in the box.
+        this.noiseHit(t + 0.28, 0.09, 320, 0.2, this.effects);
+        this.noiseHit(t + 0.84, 0.07, 240, 0.24, this.effects);
+        tone(523, t + 0.86, 0.1, 'triangle', 0.12);
+        tone(784, t + 0.95, 0.18, 'triangle', 0.12);
+        break;
+      case 'thanks':
+        [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + 0.45 + i * 0.09, i === 4 ? 0.5 : 0.14, 'triangle', 0.13));
+        [262, 392].forEach(f => tone(f, t + 0.81, 0.5, 'square', 0.03));
         break;
       case 'honk':
         // Two detuned horns, a short double beep.

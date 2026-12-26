@@ -19,7 +19,10 @@ import {
   type Settings,
   type SettingsStore,
 } from '../core/settings';
+import { isShortcut } from '../core/shortcut';
 import { controls } from './controls';
+import { h, type Attrs } from './dom';
+import { Popup } from './Popup';
 
 export interface OptionsHooks {
   sound: { isOn(): boolean; toggle(): void };
@@ -115,18 +118,10 @@ const TABS: readonly { id: TabId; label: string; hint: string; rows: readonly Ro
   },
 ];
 
-type Attrs = Record<string, string>;
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...children);
-  return el;
-}
-
 const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
 export class OptionsMenu {
-  private readonly dialog: HTMLDialogElement;
+  private readonly popup: Popup;
   private readonly hint = h('p', { class: 'hint', 'aria-hidden': 'true' });
   private readonly stats = h('p', { class: 'stats' });
   private readonly resetBtn = h('button', { type: 'button', class: 'reset' });
@@ -134,14 +129,19 @@ export class OptionsMenu {
   private readonly panels: HTMLElement[] = [];
   /** Each control re-reads its value from the store. */
   private readonly refreshers: (() => void)[] = [];
-  private opened = false;
   private statsTimer = 0;
   private resetTimer = 0;
-  private pressedBackdrop = false;
 
   constructor(private readonly store: SettingsStore, private readonly hooks: OptionsHooks) {
-    this.dialog = this.build();
-    document.body.append(this.dialog);
+    const dialog = this.build();
+    document.body.append(dialog);
+    this.popup = new Popup(dialog, {
+      onToggle: open => (open ? this.onOpened() : this.onClosed()),
+      onKey: e => {
+        if (e.code === 'KeyO') this.popup.close();
+        return false;
+      },
+    });
     store.subscribe(() => this.refresh());
     this.select(0);
     this.refresh();
@@ -150,28 +150,19 @@ export class OptionsMenu {
   /** Opens the menu, optionally on a given tab. */
   open(tab?: TabId): void {
     if (tab) this.select(TABS.findIndex(t => t.id === tab));
-    if (this.opened) return;
-    this.opened = true;
+    this.popup.open();
+  }
+
+  private onOpened(): void {
     this.refresh();
     this.showStats();
-    this.dialog.showModal();
     this.statsTimer = window.setInterval(() => this.showStats(), 500);
     this.hooks.onToggle(true);
   }
 
-  close(): void {
-    this.dialog.close();
-    this.onClosed();
-  }
-
-  /** Browsers send the dialog's own close event a frame late, so every path here reports at once. */
   private onClosed(): void {
-    if (!this.opened) return;
-    this.opened = false;
     window.clearInterval(this.statsTimer);
     this.disarmReset();
-    // Closing hands focus back to the button that opened the menu; drop it so Space jumps instead of reopening.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.hooks.onToggle(false);
   }
 
@@ -206,7 +197,7 @@ export class OptionsMenu {
 
     this.resetBtn.addEventListener('click', () => this.onReset());
     const resume = h('button', { type: 'button', class: 'resume' }, 'RESUME', h('kbd', { 'aria-hidden': 'true' }, 'ESC'));
-    resume.addEventListener('click', () => this.close());
+    resume.addEventListener('click', () => this.popup.close());
 
     const panel = h(
       'div',
@@ -216,28 +207,8 @@ export class OptionsMenu {
       body,
       h('footer', {}, this.hint, h('div', { class: 'actions' }, this.resetBtn, resume)),
     );
-    const dialog = h('dialog', { id: 'options', 'aria-labelledby': 'options-title' }, panel);
-
-    dialog.addEventListener('cancel', e => {
-      e.preventDefault();
-      this.close();
-    });
-    // That late event may even arrive after the menu was opened again; only a closed dialog counts.
-    dialog.addEventListener('close', () => {
-      if (!dialog.open) this.onClosed();
-    });
-    dialog.addEventListener('keydown', e => {
-      // The game listens on window; keys pressed in the menu are not for it.
-      e.stopPropagation();
-      if (e.code === 'KeyO') this.close();
-    });
-    // A click on the city (the dialog's backdrop) resumes; a drag that merely ends there does not.
-    dialog.addEventListener('pointerdown', e => (this.pressedBackdrop = e.target === dialog));
-    dialog.addEventListener('click', e => {
-      if (e.target === dialog && this.pressedBackdrop) this.close();
-    });
     this.disarmReset();
-    return dialog;
+    return h('dialog', { id: 'options', 'aria-labelledby': 'options-title' }, panel);
   }
 
   private buildRow(row: Row): HTMLElement {
@@ -341,7 +312,7 @@ export class OptionsMenu {
         Home: 0,
         End: lamps,
       }[e.key];
-      if (next === undefined) return;
+      if (next === undefined || isShortcut(e)) return;
       e.preventDefault();
       set(next);
     });
@@ -374,7 +345,7 @@ export class OptionsMenu {
   private onTabKey(e: KeyboardEvent, index: number): void {
     const n = TABS.length;
     const next = { ArrowRight: (index + 1) % n, ArrowLeft: (index + n - 1) % n, Home: 0, End: n - 1 }[e.key];
-    if (next === undefined) return;
+    if (next === undefined || isShortcut(e)) return;
     e.preventDefault();
     this.select(next);
     this.tabs[next]!.focus();

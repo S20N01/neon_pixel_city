@@ -1,0 +1,8 @@
+<!-- The delivery box and its smile, 16 by 16 pixels. The outline comes first, everything else is painted on top of it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <path fill="#d9822b" d="M5 0h6v2h-1V1H6v1H5zM1 2h14v1h1v12h-1v1H1v-1H0V3h1z"/>
+  <path fill="#ffb31f" d="M0 3h15v11H0z"/>
+  <path fill="#ffdf7e" d="M1 2h14v1H1zM0 3h1v11H0z"/>
+  <path fill="#191630" d="M2 4h12v8H2z"/>
+  <path fill="#2eeadf" d="M4 5h2v3H4zM10 5h2v3h-2zM5 9h1v1h4V9h1v1h-1v1H6v-1H5z"/>
+</svg>

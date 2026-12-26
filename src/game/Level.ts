@@ -20,6 +20,8 @@ export interface FrameContext {
   night: number;
   rain: number;
   player: THREE.Vector3;
+  /** Which way the courier faces. Yaw 0 looks along -z. */
+  heading: number;
   /** The light the courier carries. */
   lamp: THREE.Color;
   camera: THREE.PerspectiveCamera;

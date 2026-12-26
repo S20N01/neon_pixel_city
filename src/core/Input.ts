@@ -5,20 +5,28 @@
  * asks for it; what the player does to the game itself (menus, switches) runs
  * right away.
  */
+import { isShortcut } from './shortcut';
 
 /** Things the courier does. */
 export type Action = 'interact' | 'jump';
 /** Things the HUD buttons do too. */
-export type Command = 'rain' | 'sound' | 'pixel' | 'help' | 'look' | 'menu';
+export type Command = 'rain' | 'sound' | 'pixel' | 'help' | 'look' | 'menu' | 'map';
 
 const ACTION_KEYS: Readonly<Record<string, Action>> = { KeyE: 'interact', Enter: 'interact', Space: 'jump' };
-const COMMAND_KEYS: Readonly<Record<string, Command>> = { KeyR: 'rain', KeyM: 'sound', KeyP: 'pixel', KeyH: 'help', KeyV: 'look', Escape: 'menu', KeyO: 'menu' };
+const COMMAND_KEYS: Readonly<Record<string, Command>> = { KeyR: 'rain', KeyM: 'sound', KeyP: 'pixel', KeyH: 'help', KeyV: 'look', KeyN: 'map', Escape: 'menu', KeyO: 'menu' };
+/** Which way each key walks, as seen by the camera: right and forward. */
+const WALK_KEYS: Readonly<Record<string, readonly [x: number, y: number]>> = {
+  KeyW: [0, 1], KeyS: [0, -1], KeyD: [1, 0], KeyA: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0],
+};
+export const walks = (code: string): boolean => code in WALK_KEYS;
 
 /** Radians per second that Q and C turn the camera. */
 const KEY_TURN = 2.1;
 /** How far two fingers move apart for one step of zoom, and the reach of the stick, in CSS pixels. */
 const PINCH = 24;
 const STICK = 48;
+/** A tap is over within so many milliseconds, and ends within so many CSS pixels of where it began. */
+const TAP = { time: 300, slip: 12 } as const;
 
 /** A finger (or the mouse) on the picture. */
 interface Touch {
@@ -39,6 +47,8 @@ export class Input {
   /** Camera turn speed multiplier and vertical drag direction (Options → controls). */
   lookSpeed = 1;
   invertY = false;
+  /** Hears where somebody taps or clicks. */
+  onTap: ((x: number, y: number) => void) | null = null;
 
   private readonly keys = new Set<string>();
   private readonly pending = new Set<Action>();
@@ -47,10 +57,12 @@ export class Input {
   private look: Touch | null = null;
   /** A second finger next to `look`: together they zoom. */
   private pinch: Touch | null = null;
+  /** The latest finger, as long as it may still turn out to be a tap. */
+  private tap: (Readonly<Touch> & { readonly since: number }) | null = null;
 
   constructor(private readonly surface: HTMLElement, private readonly stickEl: HTMLElement | null) {
     window.addEventListener('keydown', e => {
-      if (!this.enabled) return;
+      if (!this.enabled || isShortcut(e)) return;
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat) return;
@@ -59,7 +71,11 @@ export class Input {
       const command = COMMAND_KEYS[e.code];
       if (command) this.commands[command]?.();
     });
-    window.addEventListener('keyup', e => this.keys.delete(e.code));
+    window.addEventListener('keyup', e => {
+      this.keys.delete(e.code);
+      // As long as Cmd is down, a Mac doesn't tell us which other keys are let go.
+      if (e.code.startsWith('Meta')) this.keys.clear();
+    });
     window.addEventListener('blur', () => this.keys.clear());
 
     surface.addEventListener('pointerdown', e => this.onDown(e));
@@ -88,8 +104,12 @@ export class Input {
   /** Call once per frame before reading `move`. */
   poll(dt: number): void {
     const k = (c: string): number => (this.keys.has(c) ? 1 : 0);
-    let x = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
-    let y = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown');
+    let x = 0;
+    let y = 0;
+    for (const code of this.keys) {
+      x += WALK_KEYS[code]?.[0] ?? 0;
+      y += WALK_KEYS[code]?.[1] ?? 0;
+    }
     this.lookX += (k('KeyC') - k('KeyQ')) * KEY_TURN * this.lookSpeed * dt;
     if (this.stick) {
       x = Math.max(-1, Math.min(1, (this.stick.x - this.stick.ox) / STICK));
@@ -113,7 +133,7 @@ export class Input {
   release(): void {
     this.keys.clear();
     this.pending.clear();
-    this.look = this.pinch = null;
+    this.look = this.pinch = this.tap = null;
     this.stick = null;
     this.showStick();
     this.move.x = this.move.y = 0;
@@ -124,6 +144,7 @@ export class Input {
   private onDown(e: PointerEvent): void {
     if (!this.enabled) return;
     this.surface.setPointerCapture(e.pointerId);
+    this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY, since: e.timeStamp };
     if (e.pointerType === 'touch' && e.clientX < window.innerWidth * 0.45 && !this.stick) {
       this.stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY };
       this.showStick();
@@ -156,6 +177,12 @@ export class Input {
   }
 
   private onUp(e: PointerEvent): void {
+    const { tap } = this;
+    if (tap?.id === e.pointerId) {
+      this.tap = null;
+      const still = Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP.slip;
+      if (e.type === 'pointerup' && still && e.timeStamp - tap.since < TAP.time) this.onTap?.(e.clientX, e.clientY);
+    }
     if (this.stick?.id === e.pointerId) {
       this.stick = null;
       this.showStick();
